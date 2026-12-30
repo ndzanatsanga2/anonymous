@@ -1,5 +1,5 @@
 // Réseau d'abord ; la copie locale sert seulement hors connexion. Aucune donnée de compte n'est gardée ici.
-const C = 'coque-1', F = ['./', 'style.css', 'app.js', 'manifest.json', 'figtree.woff2', 'gabarito.woff2', 'icone-192.png']
+const C = 'coque-2', F = ['./', 'style.css', 'app.js', 'manifest.json', 'figtree.woff2', 'archivo.woff2', 'img/accueil.webp', 'img/porte.webp', 'icone-192.png']
 addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(F)).then(() => skipWaiting())))
 addEventListener('activate', e => e.waitUntil(caches.keys().then(l => Promise.all(l.filter(k => k !== C).map(k => caches.delete(k)))).then(() => clients.claim())))
 addEventListener('fetch', e => {

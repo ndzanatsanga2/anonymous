@@ -37,4 +37,4 @@ Pour nommer une personne, dans l'éditeur SQL de Neon :
 update public.profils set role = 'moderateur' where surnom = 'SON_SURNOM';
 ```
 
-Les polices Figtree et Gabarito sont sous licence SIL OFL 1.1.
+Les polices Figtree et Archivo sont sous licence SIL OFL 1.1. Les images de `public/img` sont originales : scènes 3D décrites dans `images/scenes.py`, calculées avec Blender.
