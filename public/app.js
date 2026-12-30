@@ -1,7 +1,7 @@
 {
 const $ = s => document.querySelector(s), esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt() + ';')
 const SUJETS = { sport: 'Sport', politique: 'Politique', humour: 'Humour', musique: 'Musique', relations: 'Relations', travail: 'Travail', croyances: 'Croyances' }
-const LIENS = '<small class="liens"><a href="conditions.html" target="_blank">Conditions d\'utilisation</a> · <a href="confidentialite.html" target="_blank">Confidentialité</a></small>'
+const LIENS = '<small class="liens"><a href="conditions.html" target="_blank">Conditions d\'utilisation</a> · <a href="confidentialite.html" target="_blank">Confidentialité</a> · <a href="protection-mineurs.html" target="_blank">Protection des mineurs</a></small>'
 const MOTIFS = { insultes: 'Insultes ou harcèlement', argent: 'Demande d\'argent', contacts: 'Partage ou demande de contacts', mineur: 'Semble mineur', danger: 'Menace ou danger' }
 let moi = null, code = '', choix = [], toastT
 let liste = null, suite = false, num = 0, filtre = '', murY = 0, murLe = 0, fil = null, sujetEcrit = '', brouillon = {}

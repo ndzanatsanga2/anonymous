@@ -1,0 +1,21 @@
+plugins { id 'com.android.application' }
+android {
+  namespace 'app.pensees'
+  compileSdk 36
+  defaultConfig {
+    applicationId project.identifiant
+    minSdk 24
+    targetSdk 36
+    versionCode 1
+    versionName '1.0'
+    manifestPlaceholders = [site: project.site]
+    resValue 'string', 'site', "https://${project.site}/"
+    resValue 'string', 'liaison', "[{\\\"relation\\\":[\\\"delegate_permission/common.handle_all_urls\\\"],\\\"target\\\":{\\\"namespace\\\":\\\"web\\\",\\\"site\\\":\\\"https://${project.site}\\\"}}]"
+  }
+  // La clé d'envoi reste hors du dépôt : chemin et mots de passe viennent de l'environnement.
+  signingConfigs { envoi { if (System.getenv('CLE_FICHIER')) {
+    storeFile file(System.getenv('CLE_FICHIER')); storePassword System.getenv('CLE_MDP'); keyAlias 'envoi'; keyPassword System.getenv('CLE_MDP') } } }
+  buildTypes { release { minifyEnabled true; shrinkResources true; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+    if (System.getenv('CLE_FICHIER')) signingConfig signingConfigs.envoi } }
+}
+dependencies { implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.8.0' }
