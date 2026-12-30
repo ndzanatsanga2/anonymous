@@ -26,6 +26,7 @@ img{display:block;max-width:100%;object-fit:cover}
 #ouverture{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center}#ouverture img{border-radius:28px;border:1px solid var(--line)}#ouverture b{font:400 34px/1 var(--titre);letter-spacing:-.03em}#ouverture p{color:var(--soft);max-width:34ch;overflow-wrap:anywhere}
 .pad{padding:18px;display:grid;gap:16px;align-content:start}
 .top{display:flex;align-items:center;gap:10px;padding:calc(12px + env(safe-area-inset-top)) 18px 12px;min-height:68px;flex:none}
+.top h1 small{display:block;margin-top:3px;font:500 13px/1.2 Figtree,sans-serif;letter-spacing:0;opacity:.7}
 .top>.ic:first-child{margin-left:-4px}.top h1{flex:1}.top h2{flex:1;overflow-wrap:anywhere}
 .ic{width:46px;padding:0;display:grid;place-items:center;flex:none;background:var(--fill);border-radius:50%}
 .ic svg,nav svg,.tuiles svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
