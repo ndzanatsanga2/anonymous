@@ -16,6 +16,19 @@ const boutonInstaller = () => installee() ? '' : '<button class="alt" data-a="in
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); invite = e })
 addEventListener('appinstalled', () => { invite = null; document.querySelector('[data-a=installer]')?.remove(); toast('Application installée.') })
 
+// Notifications. « avis » : l'abonnement de cet appareil, ou null.
+let avis = null
+const avisPossible = () => 'PushManager' in window && 'Notification' in window && 'serviceWorker' in navigator
+async function envoyerAvis() { const { endpoint, keys } = avis.toJSON(); await rpc('abonner', { adresse: endpoint, p256dh: keys.p256dh, auth: keys.auth }) }
+async function relierAvis() { // à chaque ouverture : rattache l'appareil à la session en cours
+  if (!avisPossible()) return
+  avis = await (await navigator.serviceWorker.ready).pushManager.getSubscription()
+  if (avis) await envoyerAvis()
+  if (page() === 'profil') dessiner()
+}
+async function couperAvis() { const a = avis; avis = null; await a?.unsubscribe().catch(() => {}) }
+const boutonAvis = () => `<button class="alt" data-a="avis">${avis ? 'Désactiver' : 'Activer'} les notifications</button>`
+
 // Toutes les demandes passent par le serveur ; la session est dans un cookie que ce code ne peut pas lire.
 async function rpc(f, a = {}) {
   let r, d
@@ -30,7 +43,7 @@ async function charger() {
   try { moi = await rpc('moi') } catch (x) { if (x.statut !== 401) throw x; moi = null }
   choix = [...(moi?.sujets || [])]
   if (!moi || moi.suspendu || moi.a_accepter) return
-  voirNouveaux().catch(() => {})
+  voirNouveaux().catch(() => {}); relierAvis().catch(() => {})
   if (moi.a_avertir) feuille('<div class="in"><h2>Avertissement de la modération</h2><p>Un de tes textes a été retiré parce qu\'il ne respectait pas les règles : pas d\'insultes, pas de demande d\'argent, pas d\'informations personnelles. La prochaine fois, ton compte peut être suspendu.</p><button class="go" data-a="compris">J\'ai compris</button></div>')
 }
 async function voirNouveaux() {
@@ -134,7 +147,7 @@ const V = {
   recuperation: () => `${retour('Retrouver ton compte')}<form class="scr pad" data-f="recuperation">${surnom}<div><label for="cs">Code de secours</label><input id="cs" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX" required></div>${mdp('Nouveau mot de passe', 'new-password')}${err}<button class="go">Changer le mot de passe</button><small>Tes autres appareils seront déconnectés et tu recevras un nouveau code.</small></form>`,
   code: () => `<div class="scr pad"><h1>Note ce code maintenant</h1><p>Sans e-mail, c'est le seul moyen de retrouver ton compte si tu oublies ton mot de passe. Il ne sera plus affiché.</p><div class="code">${esc(code)}</div><button class="alt" data-a="copier">Copier le code</button><button class="go" data-a="note">Je l'ai noté</button></div>`,
   sujets: () => `<div class="scr pad"><h1>De quoi veux-tu parler ?</h1><p>Choisis au moins un sujet. Tu pourras changer plus tard. « Politique » et « Croyances » peuvent révéler tes opinions : ils sont facultatifs.</p>${puces()}${err}<button class="go" data-a="sujets" ${choix.length ? '' : 'disabled'}>Continuer</button></div>`,
-  profil: () => `<header class="top"><h1>Profil</h1></header><div class="scr pad"><div class="moi">${motif(moi.surnom, 84)}<div><h2>${esc(moi.surnom)}</h2><small>Ce motif est dessiné à partir de ton surnom.</small></div></div><h3>Mes sujets</h3>${puces()}${err}<button class="go" data-a="sujets" ${choix.length && [...choix].sort().join() !== [...moi.sujets].sort().join() ? '' : 'disabled'}>Enregistrer mes sujets</button><h3>Compte</h3><button class="alt" data-a="verif:nouveau_code">Créer un nouveau code de secours</button><button class="alt" data-a="go:bloques">Personnes bloquées</button>${moi.role === 'moderateur' ? '<button class="alt" data-a="go:moderation">Modération</button>' : ''}${boutonInstaller()}<button class="alt" data-a="sortir">Se déconnecter</button><button class="txt bad" data-a="verif:suppression">Supprimer mon compte</button>${LIENS}</div>`,
+  profil: () => `<header class="top"><h1>Profil</h1></header><div class="scr pad"><div class="moi">${motif(moi.surnom, 84)}<div><h2>${esc(moi.surnom)}</h2><small>Ce motif est dessiné à partir de ton surnom.</small></div></div><h3>Mes sujets</h3>${puces()}${err}<button class="go" data-a="sujets" ${choix.length && [...choix].sort().join() !== [...moi.sujets].sort().join() ? '' : 'disabled'}>Enregistrer mes sujets</button><h3>Compte</h3><button class="alt" data-a="verif:nouveau_code">Créer un nouveau code de secours</button><button class="alt" data-a="go:bloques">Personnes bloquées</button>${moi.role === 'moderateur' ? '<button class="alt" data-a="go:moderation">Modération</button>' : ''}${boutonAvis()}${boutonInstaller()}<button class="alt" data-a="sortir">Se déconnecter</button><button class="txt bad" data-a="verif:suppression">Supprimer mon compte</button>${LIENS}</div>`,
 }
 const PUBLIC = ['accueil', 'inscription', 'connexion', 'recuperation']
 function page() { // la page demandée, corrigée selon l'état du compte
@@ -215,10 +228,23 @@ const A = {
   async supprimer(id) { await rpc('supprimer', { p_id: id }); A.fermer(); toast('Texte supprimé.'); await retirer(id) },
   async masquer(id) { await rpc('masquer', { p_id: id }); A.fermer(); toast('Texte masqué.', 'Annuler', async () => { await rpc('masquer', { p_id: id, p_actif: false }); liste = null; await ouvrir() }); await retirer(id) },
   motifs(id) { feuille(`<form data-f="signaler" data-id="${id}"><h2>Que se passe-t-il ?</h2>${Object.entries(MOTIFS).map(([k, v]) => `<label class="check"><input type="radio" name="motif" id="m-${k}" value="${k}" required>${v}</label>`).join('')}<small>Une copie est envoyée à la modération. L'autre personne n'est pas prévenue, et un texte du mur disparaît pour toi.</small>${err}<button class="go">Envoyer le signalement</button><button type="button" class="txt" data-a="fermer">Annuler</button></form>`) },
-  async sortir() { arreter(); await rpc('deconnexion'); vider(); moi = null; aller('accueil') },
+  async sortir() { arreter(); await rpc('deconnexion'); await couperAvis(); vider(); moi = null; aller('accueil') },
   verif(a) {
     const s = a === 'suppression'
     feuille(`<form data-f="${a}"><h2>${s ? 'Supprimer ton compte ?' : 'Nouveau code de secours'}</h2><p>${s ? 'Ton surnom et tout ce que tu as écrit seront effacés, sauf les copies jointes à un signalement. Tes conversations s\'arrêtent et disparaissent sous 48 heures. C\'est définitif.' : 'L\'ancien code ne fonctionnera plus.'}</p>${mdp('Ton mot de passe', 'current-password')}${err}<button class="go">${s ? 'Supprimer définitivement' : 'Créer le code'}</button><button type="button" class="txt" data-a="fermer">Annuler</button></form>`)
+  },
+  async avis() {
+    if (avis) { const adresse = avis.endpoint; await couperAvis(); await rpc('desabonner', { adresse }); dessiner(); return toast('Notifications désactivées.') }
+    if (!avisPossible()) {
+      if (/iPhone|iPad|iPod/.test(navigator.userAgent) && !installee()) return feuille('<div class="in"><h2>Installe d\'abord l\'application</h2><p>Sur iPhone, les notifications marchent seulement quand Anonymous est sur l\'écran d\'accueil. Installe-la, ouvre-la depuis son icône, puis reviens ici.</p><button class="go" data-a="installer">Comment l\'installer</button><button class="txt" data-a="fermer">Plus tard</button></div>')
+      throw Error('Ce navigateur ne permet pas les notifications.')
+    }
+    // La demande doit suivre le toucher directement, sinon l'iPhone la refuse.
+    if (await Notification.requestPermission() !== 'granted') throw Error('Les notifications sont bloquées. Autorise-les dans les réglages du téléphone ou du navigateur, puis réessaie.')
+    const cle = Uint8Array.from(atob((await rpc('cle_push')).replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt())
+    avis = await (await navigator.serviceWorker.ready).pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: cle })
+    try { await envoyerAvis() } catch (x) { await couperAvis(); throw x }
+    dessiner(); toast('Notifications activées.')
   },
   async installer() {
     if (invite) { const e = invite; invite = null; await e.prompt(); return }
@@ -254,7 +280,7 @@ const F = {
   },
   async signaler(f) { const id = f.dataset.id; await rpc('signaler', { p_id: id, p_motif: new FormData(f).get('motif') }); A.fermer(); toast('Signalement envoyé. Merci.'); if (page() !== 'conv') await retirer(id) },
   async nouveau_code() { const r = await rpc('nouveau_code', { mot_de_passe: $('#dlg #pw').value }); A.fermer(); code = r.code; dessiner() },
-  async suppression() { await rpc('suppression', { mot_de_passe: $('#dlg #pw').value }); A.fermer(); vider(); moi = null; aller('accueil'); toast('Compte supprimé.') },
+  async suppression() { await rpc('suppression', { mot_de_passe: $('#dlg #pw').value }); A.fermer(); await couperAvis(); vider(); moi = null; aller('accueil'); toast('Compte supprimé.') },
 }
 // Un seul envoi à la fois ; l'erreur s'affiche près du bouton.
 async function lancer(fn, zone, bouton) {
@@ -280,6 +306,6 @@ setInterval(tic, 500); setInterval(relire, 1e3); document.addEventListener('visi
 setInterval(() => { if (cherche && !document.hidden) lancer(chercher, $('#view')) }, 4e3)
 document.addEventListener('scroll', e => { if (page() === 'mur' && liste && e.target.className === 'scr') murY = e.target.scrollTop }, true)
 addEventListener('hashchange', () => { if ($('#dlg').open) $('#dlg').close(); route() })
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {})
+if ('serviceWorker' in navigator) { navigator.serviceWorker.register('sw.js').catch(() => {}); navigator.serviceWorker.addEventListener('message', () => relire(true)) }
 charger().catch(x => toast(x.message)).finally(route)
 }

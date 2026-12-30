@@ -11,6 +11,10 @@ Aucune clé n'est dans le code. Vercel fournit `DATABASE_URL`, ajoutée en relia
 
 Le minuteur, le filtre, les accords et les droits sont dans `db/`. Le serveur prend un rôle (`appli`) qui ne peut lire aucune table.
 
+## Notifications
+
+Le serveur crée ses clés d'envoi à la première utilisation et les garde dans la table `reglages`. Les notifications ne contiennent ni surnom ni texte.
+
 ## Tester en local
 
 Avec une base PostgreSQL locale vide, 16 ou plus, et `DATABASE_URL` qui la vise :

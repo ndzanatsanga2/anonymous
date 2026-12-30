@@ -2,7 +2,16 @@
   "name": "anonymous",
   "private": true,
   "type": "module",
-  "engines": { "node": "22.x" },
-  "scripts": { "migrer": "node db/migrer.mjs", "local": "node tests/serveur.mjs", "test": "node tests/acces.mjs" },
-  "dependencies": { "pg": "^8.16.0" }
+  "engines": {
+    "node": "22.x"
+  },
+  "scripts": {
+    "migrer": "node db/migrer.mjs",
+    "local": "node tests/serveur.mjs",
+    "test": "node tests/acces.mjs"
+  },
+  "dependencies": {
+    "pg": "^8.16.0",
+    "web-push": "^4.0.0"
+  }
 }

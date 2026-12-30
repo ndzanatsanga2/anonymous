@@ -2,6 +2,7 @@
 import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
 import { promisify } from 'node:util'
 import pg from 'pg'
+import * as push from 'web-push'
 
 const base = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 3, idleTimeoutMillis: 5000 })
 base.on('error', e => console.error('base', e.code)) // connexion inactive fermée par Neon
@@ -106,6 +107,47 @@ const COMPTE = {
     return { d: true, cookie: cookie('', 0) }
   },
 }
+// ---------- Notifications ----------
+// Seuls les services des navigateurs sont acceptés, pour que le serveur n'appelle aucune autre adresse.
+const SERVICES = /^https:\/\/(fcm\.googleapis\.com|[a-z0-9.-]+\.push\.services\.mozilla\.com|[a-z0-9.-]+\.push\.apple\.com|[a-z0-9.-]+\.notify\.windows\.com)\/[^\s]*$/
+let cles
+async function clesPush() {
+  if (cles) return cles
+  const lire = async () => (await base.query("select valeur from public.reglages where cle = 'push'")).rows[0]
+  let r = await lire()
+  if (!r) { await base.query("insert into public.reglages values ('push', $1) on conflict do nothing", [JSON.stringify(push.generateVAPIDKeys())]); r = await lire() }
+  return cles = JSON.parse(r.valeur)
+}
+COMPTE.cle_push = async (a, ip, req) => { if (!await connecte(req)) throw new Refus('Reconnecte-toi.', 401); return { d: (await clesPush()).publicKey } }
+COMPTE.abonner = async (a, ip, req) => {
+  const id = await connecte(req); if (!id) throw new Refus('Reconnecte-toi.', 401)
+  if (typeof a.adresse !== 'string' || !SERVICES.test(a.adresse)) throw new Refus('Ce navigateur ne permet pas les notifications.')
+  await limite(id, 'abonner', 30, 3600, HEURE)
+  await base.query(`insert into public.appareils (adresse, membre, session, p256dh, auth) values ($1, $2, $3, $4, $5)
+    on conflict (adresse) do update set membre = excluded.membre, session = excluded.session, p256dh = excluded.p256dh, auth = excluded.auth, cree_le = now()`,
+    [a.adresse, id, sha(jetonDe(req)), String(a.p256dh), String(a.auth)])
+  await base.query('delete from public.appareils where membre = $1 and adresse not in (select adresse from public.appareils where membre = $1 order by cree_le desc limit 5)', [id])
+  return { d: true }
+}
+COMPTE.desabonner = async (a, ip, req) => {
+  const id = await connecte(req); if (!id) throw new Refus('Reconnecte-toi.', 401)
+  await base.query('delete from public.appareils where membre = $1 and adresse = $2', [id, String(a.adresse)])
+  return { d: true }
+}
+// Ni surnom ni texte : le message dit seulement de quoi il s'agit. Une erreur ici ne bloque jamais l'action.
+const AVIS = { ecrire: 'p_id', repondre: 'p_pensee', signaler: 'p_id' }
+async function prevenir(f, id, membre) {
+  try {
+    const { rows } = await base.query('select * from public.a_prevenir($1, $2, $3)', [f, id, membre]); if (!rows.length) return
+    const k = await clesPush(), corps = JSON.stringify(f === 'signaler' ? { f } : { f, id })
+    await Promise.all(rows.map(d => push.sendNotification({ endpoint: d.adresse, keys: { p256dh: d.p256dh, auth: d.auth } }, corps,
+      { TTL: JOUR, timeout: 5000, urgency: 'high', vapidDetails: { subject: 'https://anonymous-pensees.vercel.app', ...k } })
+      .catch(e => [404, 410].includes(e.statusCode) ? base.query('delete from public.appareils where adresse = $1', [d.adresse]) : console.error('push', e.statusCode ?? e.code))))
+  } catch (e) { console.error('push', e.code ?? e.name) }
+}
+// Laisse Vercel finir l'envoi après la réponse ; ailleurs, on attend.
+const enFond = p => { const c = globalThis[Symbol.for('@vercel/request-context')]?.get?.(); return c?.waitUntil ? c.waitUntil(p) : p }
+
 async function confirmer(a, req) { // redemande le mot de passe pour une action sensible
   const id = await connecte(req); if (!id) throw new Refus('Reconnecte-toi.', 401)
   await limite(id, 'verification', 10, 3600, HEURE)
@@ -145,7 +187,9 @@ export async function POST(req) {
     if (!LIGNES.includes(f) && !VALEUR.includes(f)) throw new Refus('Action inconnue.', 404)
     const m = await connecte(req); if (!m) throw new Refus('Reconnecte-toi.', 401)
     if (Date.now() - menageLe > 6e4) await menage()
-    return rep({ d: await appeler(f, a, m) })
+    const res = await appeler(f, a, m)
+    if (AVIS[f]) await enFond(prevenir(f, a[AVIS[f]], m))
+    return rep({ d: res })
   } catch (e) {
     if (e instanceof Refus) return rep({ erreur: e.message }, e.statut)
     if (e.code === 'P0001') return rep({ erreur: e.message }, 400) // message écrit dans nos fonctions SQL

@@ -9,3 +9,19 @@ addEventListener('fetch', e => {
     return r
   }).catch(async () => await caches.match(e.request, { ignoreSearch: true }) || Response.error()))
 })
+// Notifications : jamais de surnom ni de texte, l'écran verrouillé peut être vu par d'autres.
+const AVIS = { ecrire: ['Nouveau message', 'Quelqu\'un t\'a écrit.', 'conv-'], repondre: ['Nouvelle réponse', 'Quelqu\'un a répondu à ta pensée.', 'pensee-'], signaler: ['Modération', 'Un signalement attend une décision.', 'moderation'] }
+addEventListener('push', e => {
+  let d = {}; try { d = e.data.json() } catch {}
+  const [titre, body, page] = AVIS[d.f] ?? ['Anonymous', 'Il y a du nouveau.', 'mur'], but = page + (/^[0-9a-f-]{36}$/.test(d.id) ? d.id : '')
+  e.waitUntil(clients.matchAll({ type: 'window' }).then(l => {
+    // Application à l'écran : elle s'actualise. L'iPhone, lui, exige une notification à chaque envoi.
+    const vues = l.filter(c => c.visibilityState === 'visible'); vues.forEach(c => c.postMessage('nouveau'))
+    if (vues.length && !/iPhone|iPad|Macintosh/.test(navigator.userAgent)) return
+    return registration.showNotification(titre, { body, tag: but, icon: 'icone-192.png', badge: 'badge.png', lang: 'fr', data: './#' + but })
+  }))
+})
+addEventListener('notificationclick', e => {
+  e.notification.close()
+  e.waitUntil(clients.matchAll({ type: 'window' }).then(async l => { if (!l[0]) return clients.openWindow(e.notification.data); await l[0].focus(); return l[0].navigate(e.notification.data) }))
+})

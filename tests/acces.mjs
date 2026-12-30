@@ -49,7 +49,18 @@ const TABLES = (await sql("select relname, relrowsecurity from pg_class where re
 for (const { relname: t, relrowsecurity: rls } of TABLES) { ok(`table ${t} : lecture et écriture directes refusées`, await direct(`select * from public.${t}`) && await direct(`delete from public.${t}`)); if (t !== 'migrations') ok(`table ${t} : RLS active`, rls) }
 const OUVERTES = 'a_traiter,accepter_conditions,arreter_recherche,avertissement_lu,bloquer,chercher,choisir_sujets,conversations_finies,debloquer,decider,ecrire,lever_suspension,lire_conversation,lire_pensee,masquer,mes_blocages,mes_conversations,moi,mur,publier,quitter,repondre,signaler,supprimer,suspendus,traiter'
 r = (await sql("select distinct proname from pg_proc where pronamespace = 'public'::regnamespace and has_function_privilege('appli', oid, 'execute') order by 1")).map(x => x.proname).join(); ok('seules les fonctions prévues sont ouvertes', r === OUVERTES, r)
-for (const g of ['limiter', 'creer_compte', 'menage', 'constructor', 'pg_sleep', 'mur; drop table x']) { r = await rpc(g, {}, B); ok(`fonction ${g} inaccessible`, r.s === 404, r) }
+for (const g of ['limiter', 'creer_compte', 'menage', 'constructor', 'pg_sleep', 'a_prevenir', 'mur; drop table x']) { r = await rpc(g, {}, B); ok(`fonction ${g} inaccessible`, r.s === 404, r) }
+// Notifications
+const app = (h, x = {}) => ({ adresse: h, p256dh: 'B'.repeat(87), auth: 'a'.repeat(22), ...x }), F = 'https://fcm.googleapis.com/fcm/send/' + n
+r = await rpc('abonner', app(F)); ok('abonnement sans compte refusé', r.s === 401, r)
+for (const h of ['http://fcm.googleapis.com/x', 'https://169.254.169.254/x', 'https://fcm.googleapis.com.pirate.fr/x', 'https://localhost/x', 'https://x@fcm.googleapis.com@localhost/', 'https://fcm.googleapis.com:8080/x']) { r = await rpc('abonner', app(h), B); ok('adresse étrangère refusée ' + h, r.s === 400, r) }
+r = await rpc('abonner', app(F, { auth: '?' }), B); ok('clé invalide refusée', r.s === 400, r)
+r = await rpc('abonner', app(F), B); ok('B abonne son appareil', r.s === 200, r)
+await rpc('desabonner', { adresse: F }, A); ok('A ne peut pas retirer l\'appareil de B', (await sql('select 1 from appareils where adresse = $1', F)).length === 1)
+for (let i = 0; i < 6; i++) await rpc('abonner', app(F + i), B); ok('cinq appareils au plus', (await sql('select 1 from appareils where membre = $1', idb)).length === 5)
+r = await entrer('B' + n, P); await rpc('abonner', app(F + 'x'), r.jeton); await rpc('deconnexion', {}, r.jeton); ok('se déconnecter arrête les notifications', (await sql('select 1 from appareils where adresse = $1', F + 'x')).length === 0)
+await sql('delete from appareils where membre = $1', idb)
+
 r = await rpc('mur', { 'p_sujet) x; --': 'tout', p_sujet: "'; drop table pensees; --" }, B); ok('injection sans effet', r.s === 200 && r.d.length === 0, r)
 
 // Sujets
