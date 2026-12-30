@@ -1,8 +1,22 @@
 // Si l'application ne s'ouvre pas, l'écran le dit au lieu de rester vide. Écrit simplement pour les vieux navigateurs.
 (function () {
-  var detail = ''
+  var detail = '', vue, debut
+  // Relance après une mise à jour : on remet tout de suite l'écran que la personne regardait, le temps de recharger.
+  try {
+    var s = JSON.parse(sessionStorage.getItem('ecran')); sessionStorage.removeItem('ecran')
+    if (s && s.page === location.hash) {
+      window.reprise = true
+      var o = new MutationObserver(function () { // dès que la page existe, avant son premier affichage
+        if (!document.getElementById('toast')) return
+        o.disconnect(); vue = document.getElementById('view'); debut = vue.innerHTML
+        vue.innerHTML = s.html.replace(/<img /g, '<img decoding="sync" '); vue.className = s.style
+      })
+      o.observe(document.documentElement, { childList: true, subtree: true })
+    }
+  } catch (e) {}
   window.addEventListener('error', function (e) { if (e.message && !detail) detail = e.message + ' (' + String(e.filename).split('/').pop() + ':' + e.lineno + ')' })
   setTimeout(function () {
+    if (window.reprise && vue) vue.innerHTML = debut // l'application n'a pas pris le relais
     var z = document.getElementById('ouverture'); if (!z) return
     z.querySelector('p').textContent = 'L\'application ne s\'ouvre pas. ' + (detail ? 'Détail à nous envoyer : ' + detail : 'Vérifie ton réseau, puis réessaie.')
     var b = document.createElement('button'); b.className = 'go'; b.textContent = 'Réessayer'

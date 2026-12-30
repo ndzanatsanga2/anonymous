@@ -1,6 +1,6 @@
 {
   "framework": null,
-  "buildCommand": "node db/migrer.mjs",
+  "buildCommand": "node db/migrer.mjs && node version.mjs",
   "outputDirectory": "public",
   "headers": [
     {

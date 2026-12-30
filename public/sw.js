@@ -1,11 +1,19 @@
 // Réseau d'abord ; la copie locale sert hors connexion ou si le réseau est trop lent. Aucune donnée de compte n'est gardée ici.
-const C = 'coque-5', F = ['./', 'style.css', 'app.js', 'secours.js', 'manifest.json', 'figtree.woff2', 'archivo.woff2', 'img/accueil.webp', 'img/porte.webp', 'img/fil.webp', 'icone-192.png']
-addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(F)).then(() => skipWaiting())))
+const C = 'version-locale', F = ['./', 'style.css', 'app.js', 'secours.js', 'manifest.json', 'figtree.woff2', 'archivo.woff2', 'img/accueil.webp', 'img/porte.webp', 'img/fil.webp', 'icone-192.png']
+// La nouvelle version est rangée en entier avant de servir, avec les images déjà vues sur cet appareil.
+const frais = f => new Request(f, { cache: 'no-cache' })
+addEventListener('install', e => e.waitUntil((async () => {
+  const c = await caches.open(C); await c.addAll(F.map(frais))
+  const vues = (await Promise.all((await caches.keys()).filter(k => k !== C).map(async k => (await (await caches.open(k)).keys()).map(r => r.url)))).flat()
+  await Promise.all([...new Set(vues)].filter(u => u.endsWith('.webp')).map(async u => { if (!await c.match(u)) await c.add(frais(u)).catch(() => {}) }))
+  await skipWaiting()
+})()))
 addEventListener('activate', e => e.waitUntil(caches.keys().then(l => Promise.all(l.filter(k => k !== C).map(k => caches.delete(k)))).then(() => clients.claim())))
-let lentLe = 0 // dernier passage à la copie locale : les fichiers suivants n'attendent plus
+let relanceLe = 0, lentLe = 0 // dernier passage à la copie locale : les fichiers suivants n'attendent plus
 addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin || e.request.url.includes('/api')) return
   const copie = () => caches.match(e.request, { ignoreSearch: true })
+  if (Date.now() - relanceLe < 4e3) return e.respondWith(copie().then(r => r || fetch(e.request)))
   let fini = false
   const reseau = fetch(e.request).then(r => { fini = true; if (r.ok) { const k = r.clone(); caches.open(C).then(c => c.put(e.request, k)).catch(() => {}) } return r })
   e.waitUntil(reseau.catch(() => {}))
@@ -13,6 +21,8 @@ addEventListener('fetch', e => {
   const lent = new Promise(f => setTimeout(f, Date.now() - lentLe < 2e4 ? 200 : 4e3)).then(copie).then(r => { if (!r) return reseau; if (!fini) lentLe = Date.now(); return r })
   e.respondWith(Promise.race([reseau, lent]).catch(async () => await copie() || Response.error()))
 })
+// L'application demande quelle version est prête, ou prévient qu'elle se relance (les copies toutes fraîches servent alors sans attendre).
+addEventListener('message', e => { if (e.data === 'version') e.source.postMessage({ version: C }); if (e.data === 'relance') relanceLe = Date.now() })
 // Notifications : jamais de surnom ni de texte, l'écran verrouillé peut être vu par d'autres.
 const AVIS = { ecrire: ['Nouveau message', 'Quelqu\'un t\'a écrit.', 'conv-'], repondre: ['Nouvelle réponse', 'Quelqu\'un a répondu à ta pensée.', 'pensee-'], signaler: ['Modération', 'Un signalement attend une décision.', 'moderation'] }
 addEventListener('push', e => {

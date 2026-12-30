@@ -169,7 +169,7 @@ function page() { // la page demandée, corrigée selon l'état du compte
   const n = p.split('-')[0]
   return ['ecrire', 'pensee', 'salon', 'conversations', 'conv', 'profil', 'bloques'].includes(n) || n === 'moderation' && moi.role === 'moderateur' ? n : 'mur'
 }
-function dessiner() { const p = page(); $('#view').innerHTML = V[p]() + (['mur', 'salon', 'conversations', 'profil'].includes(p) ? onglets(p) : ''); $('#view').classList.toggle('barre', !!$('#view nav')); if (p === 'conv') messages() }
+function dessiner() { if (window.reprise) return; const p = page(); $('#view').innerHTML = V[p]() + (['mur', 'salon', 'conversations', 'profil'].includes(p) ? onglets(p) : ''); $('#view').classList.toggle('barre', !!$('#view nav')); if (p === 'conv') messages() }
 // Dessine l'écran demandé, puis charge ses données.
 async function ouvrir() {
   const p = page()
@@ -313,7 +313,7 @@ async function lancer(fn, zone, bouton) {
   if (bouton) bouton.disabled = true
   try { await fn() } catch (x) { if (e?.isConnected) e.textContent = x.message; else toast(x.message) } finally { if (bouton?.isConnected && !bouton.dataset.a?.startsWith('sujet')) bouton.disabled = false }
 }
-document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b) return; const [a, ...r] = b.dataset.a.split(':'); lancer(() => A[a](...r), b.closest('dialog') || $('#view'), b) })
+document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b) return; window.reprise = false; const [a, ...r] = b.dataset.a.split(':'); lancer(() => A[a](...r), b.closest('dialog') || $('#view'), b) })
 document.addEventListener('submit', e => { e.preventDefault(); const b = e.target.querySelector('.go'); if (!b.disabled) lancer(() => F[e.target.dataset.f](e.target), e.target, b) })
 document.addEventListener('input', e => { if (e.target.id.startsWith('d-')) brouillon[e.target.id.slice(2)] = e.target.value })
 document.addEventListener('mousedown', e => { if (e.target.closest('.bar .go')) e.preventDefault() }) // garde le clavier ouvert
@@ -325,13 +325,39 @@ async function relire(force) {
   const p = page(), delai = p === 'conv' ? (Date.now() - bouge < 6e4 ? 3e3 : 6e3) : p === 'conversations' ? 15e3 : 3e4
   if (force !== true && Date.now() - reluLe < delai) return
   reluLe = Date.now()
-  try { if (p === 'conv' && conv) await majConv(); else if (p === 'conversations') { await ouvrir() } else if (!cherche) await voirNouveaux() } catch {}
+  try { if (p === 'conv' && conv) await majConv(); else if (p === 'mur' && force === true && murY < 5 && !filtre && Date.now() - murLe > 6e4) { await chargerMur(); if (page() === p && murY < 5) dessiner() } else if (p === 'conversations') { await ouvrir() } else if (!cherche) await voirNouveaux() } catch {}
 }
 setInterval(tic, 500); setInterval(relire, 1e3); document.addEventListener('visibilitychange', () => relire(true))
 setInterval(() => { if (cherche && !document.hidden) lancer(chercher, $('#view')) }, 4e3)
 document.addEventListener('scroll', e => { if (page() === 'mur' && liste && e.target.className === 'scr') murY = e.target.scrollTop }, true)
-addEventListener('hashchange', () => { if ($('#dlg').open) $('#dlg').close(); route() })
-if ('serviceWorker' in navigator) { navigator.serviceWorker.register('sw.js').catch(() => {}); navigator.serviceWorker.addEventListener('message', () => relire(true)) }
-async function demarrer() { try { await charger(); panne = '' } catch (x) { panne = x.message } await route() }
+addEventListener('hashchange', () => { window.reprise = false; if ($('#dlg').open) $('#dlg').close(); route() })
+// Mise à jour sans rien fermer : la nouvelle version se télécharge en arrière-plan, puis l'application se relance
+// quand rien n'est en cours (ni saisie, ni recherche, ni fenêtre, ni lecture plus bas), en gardant l'écran affiché.
+const VERSION = 'version-locale', SW = navigator.serviceWorker
+let prete = '', touche = 0
+const demander = () => { if (SW.controller) SW.controller.postMessage('version') }
+const verifier = () => { if (!document.hidden) SW.getRegistration().then(r => r && r.update()).then(demander).catch(() => {}) }
+const calme = () => !document.hidden && Date.now() - touche > 5e3 && ['accueil', 'mur', 'salon', 'conversations', 'profil'].includes(page()) && !cherche && !filtre && !window.reprise
+  && !$('#dlg').open && $('#toast').hidden && !$('#view form') && String(choix) === String(moi?.sujets || []) && ![...document.querySelectorAll('.scr')].some(e => e.scrollTop > 4)
+async function relancer() {
+  if (!prete || !calme()) return
+  const v = prete; prete = ''
+  try {
+    if (sessionStorage.getItem('version') === v) return // déjà essayé : ne jamais tourner en rond
+    if (!(await fetch('./', { method: 'HEAD', cache: 'no-store' })).ok) return
+    if (!calme()) { prete = v; return }
+    sessionStorage.setItem('version', v)
+    sessionStorage.setItem('ecran', JSON.stringify({ page: location.hash, html: $('#view').innerHTML, style: $('#view').className }))
+  } catch { return } // hors connexion : on réessaiera au prochain contrôle
+  SW.controller?.postMessage('relance'); location.reload()
+}
+if (SW) {
+  SW.register('sw.js').catch(() => {})
+  SW.addEventListener('message', e => { if (!e.data?.version) return relire(true); prete = e.data.version === VERSION ? '' : e.data.version; relancer() })
+  SW.addEventListener('controllerchange', demander)
+  ;['pointerdown', 'touchmove', 'keydown', 'wheel'].forEach(t => document.addEventListener(t, () => { touche = Date.now() }, { passive: true }))
+  document.addEventListener('visibilitychange', verifier); setInterval(verifier, 3e5); setInterval(relancer, 1e3); demander()
+}
+async function demarrer() { try { await charger(); panne = '' } catch (x) { panne = x.message } await route(); if (window.reprise) { window.reprise = false; dessiner() } }
 demarrer()
 })()

@@ -5,6 +5,7 @@ Réseau social anonyme entre utilisateurs, sans aucun chiffre visible. Applicati
 - `public/` : l'application, sans framework.
 - `api/index.js` : le serveur (fonction Vercel). Comptes, sessions, et appel des seules fonctions SQL prévues.
 - `db/` : tables et règles (PostgreSQL, hébergé par Neon). `migrer.mjs` installe les nouveaux fichiers à chaque mise en ligne.
+- `version.mjs` : à chaque mise en ligne, marque la version. Les téléphones se mettent à jour seuls, à un moment calme.
 - `tests/` : serveur local et tests d'accès avec plusieurs comptes.
 
 Aucune clé n'est dans le code. Vercel fournit `DATABASE_URL`, ajoutée en reliant la base Neon au projet.
