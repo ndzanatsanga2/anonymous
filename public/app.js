@@ -170,6 +170,8 @@ function page() { // la page demandée, corrigée selon l'état du compte
   return ['ecrire', 'pensee', 'salon', 'conversations', 'conv', 'profil', 'bloques'].includes(n) || n === 'moderation' && moi.role === 'moderateur' ? n : 'mur'
 }
 function dessiner() { if (window.reprise) return; const p = page(); $('#view').innerHTML = V[p]() + (['mur', 'salon', 'conversations', 'profil'].includes(p) ? onglets(p) : ''); $('#view').classList.toggle('barre', !!$('#view nav')); if (p === 'conv') messages() }
+// Redessine sans faire bouger la page.
+function redessiner() { const z = () => $('.scr') || $('.affiche'), y = z()?.scrollTop || 0; dessiner(); if (z()) z().scrollTop = y }
 // Dessine l'écran demandé, puis charge ses données.
 async function ouvrir() {
   const p = page()
@@ -222,7 +224,7 @@ function retirer(id) { liste = liste?.filter(t => t.id !== id) ?? null; if (fil?
 
 const A = {
   go: aller,
-  sujet(k) { choix = choix.includes(k) ? choix.filter(x => x !== k) : [...choix, k]; const y = $('.scr').scrollTop; dessiner(); $('.scr').scrollTop = y },
+  sujet(k) { choix = choix.includes(k) ? choix.filter(x => x !== k) : [...choix, k]; redessiner() },
   async sujets() {
     await rpc('choisir_sujets', { p_sujets: choix })
     const debut = !moi.sujets.length; moi.sujets = [...choix]; liste = null; if (debut) return aller('mur'); dessiner(); toast('Sujets enregistrés.')
@@ -246,7 +248,7 @@ const A = {
   async quitter() { await rpc('quitter', { p_id: conv.id }); A.fermer(); await majConv() },
   actualiser() { liste = null; return ouvrir() },
   async plus() { const y = $('.scr').scrollTop; await chargerMur(num + 1); if (page() === 'mur') { dessiner(); $('.scr').scrollTop = y } },
-  sujetEcrit(k) { sujetEcrit = k; const y = $('.scr').scrollTop; dessiner(); $('.scr').scrollTop = y },
+  sujetEcrit(k) { sujetEcrit = k; redessiner() },
   options(id, a_moi) { feuille(`<div class="in">${a_moi ? `<h2>Supprimer ce texte ?</h2><p>C'est définitif.${fil && fil.id !== id && page() === 'pensee' ? '' : ' Les réponses à une pensée disparaissent avec elle.'}</p>${err}<button class="go" data-a="supprimer:${id}">Supprimer</button>` : `<h2>Ce texte</h2>${err}<button class="alt" data-a="masquer:${id}">Masquer pour moi</button><button class="alt" data-a="motifs:${id}">Signaler</button><button class="alt bad" data-a="bloquer:${id}">Bloquer cette personne</button>`}<button class="txt" data-a="fermer">Annuler</button></div>`) },
   async supprimer(id) { await rpc('supprimer', { p_id: id }); A.fermer(); toast('Texte supprimé.'); await retirer(id) },
   async masquer(id) { await rpc('masquer', { p_id: id }); A.fermer(); toast('Texte masqué.', 'Annuler', async () => { await rpc('masquer', { p_id: id, p_actif: false }); liste = null; await ouvrir() }); await retirer(id) },
@@ -295,7 +297,7 @@ const F = {
     await charger().catch(() => toast('Mot de passe changé. Note ton code, puis connecte-toi.'))
   },
   async publier() { const t = $('#d-pensee').value, id = await rpc('publier', { p_sujet: sujetEcrit || moi.sujets[0], p_texte: t }), p = await rpc('lire_pensee', { p_id: id }).catch(() => null); brouillon.pensee = ''; liste = null; aller('mur'); toast(p?.texte.includes('*****') && !t.includes('*****') ? 'Pensée publiée. Une information personnelle a été masquée.' : 'Pensée publiée.') },
-  async repondre() { await rpc('repondre', { p_pensee: fil.id, p_texte: $('#d-reponse').value }); brouillon.reponse = $('#d-reponse').value = ''; await ouvrir(); $('.scr').scrollTop = 1e9 },
+  async repondre() { await rpc('repondre', { p_pensee: fil.id, p_texte: $('#d-reponse').value }); brouillon.reponse = $('#d-reponse').value = ''; await ouvrir(); if ($('.scr')) $('.scr').scrollTop = 1e9 },
   async message() {
     const i = $('#d-message'), id = conv.id
     let etat
