@@ -53,6 +53,7 @@ form.feuille{gap:16px}.courte>.fond{height:clamp(170px,32vh,320px)}
 .code{font:500 21px var(--titre);background:var(--fill);padding:22px 10px;border-radius:26px;text-align:center;user-select:all}
 dialog{border:0;padding:26px 22px calc(22px + env(safe-area-inset-bottom));width:min(100%,480px);max-width:none;margin:auto auto 0;border-radius:36px 36px 0 0}
 dialog:not([open]){display:none}.imite{position:fixed;z-index:9;left:0;right:0;bottom:0;max-height:92%;overflow:auto;box-shadow:0 0 0 200vmax #070403b8}
+.imite::before{content:'';position:fixed;z-index:-1;top:0;right:0;bottom:0;left:0}
 dialog::backdrop{background:#070403b8}dialog form,dialog .in{display:grid;gap:14px}
 #toast{position:absolute;left:14px;right:14px;bottom:calc(98px + env(safe-area-inset-bottom));display:flex;align-items:center;gap:10px;z-index:3;background:#efe6dc;color:#17100c;border-radius:26px;padding:13px 20px}#toast[hidden]{display:none}
 #toast span{flex:1}#toast button{color:#7a3517}

@@ -1,5 +1,5 @@
 // Réseau d'abord ; la copie locale sert hors connexion ou si le réseau est trop lent. Aucune donnée de compte n'est gardée ici.
-const C = 'coque-4', F = ['./', 'style.css', 'app.js', 'secours.js', 'manifest.json', 'figtree.woff2', 'archivo.woff2', 'img/accueil.webp', 'img/porte.webp', 'img/fil.webp', 'icone-192.png']
+const C = 'coque-5', F = ['./', 'style.css', 'app.js', 'secours.js', 'manifest.json', 'figtree.woff2', 'archivo.woff2', 'img/accueil.webp', 'img/porte.webp', 'img/fil.webp', 'icone-192.png']
 addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(F)).then(() => skipWaiting())))
 addEventListener('activate', e => e.waitUntil(caches.keys().then(l => Promise.all(l.filter(k => k !== C).map(k => caches.delete(k)))).then(() => clients.claim())))
 let lentLe = 0 // dernier passage à la copie locale : les fichiers suivants n'attendent plus

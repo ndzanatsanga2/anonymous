@@ -209,6 +209,13 @@ if (!$('#dlg').showModal) {
   d.showModal = () => { d.open = true; d.setAttribute('open', '') }
   d.close = () => { d.open = false; d.removeAttribute('open') }
 }
+// Toucher à côté de la fenêtre la ferme. Le doigt doit aussi s'être posé à côté : sélectionner un texte ne ferme rien.
+{
+  const d = $('#dlg'); let pose = false
+  const dehors = e => { const r = d.getBoundingClientRect(); return e.target === d && (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right) }
+  d.addEventListener('pointerdown', e => { pose = dehors(e) })
+  d.addEventListener('click', e => { if (pose && dehors(e)) d.close(); pose = false })
+}
 function feuille(html) { $('#dlg').innerHTML = html; if (!$('#dlg').open) $('#dlg').showModal() }
 // Après un masquage ou une suppression : quitte la pensée si c'est elle, sinon recharge l'écran.
 function retirer(id) { liste = liste?.filter(t => t.id !== id) ?? null; if (fil?.id === id) { fil = null; aller('mur') } else return ouvrir() }
