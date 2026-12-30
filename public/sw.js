@@ -13,7 +13,7 @@ addEventListener('install', e => e.waitUntil((async () => {
 addEventListener('activate', e => e.waitUntil(caches.keys().then(l => Promise.all(l.filter(k => k !== C).map(k => caches.delete(k)))).then(() => clients.claim())))
 let relanceLe = 0, lentLe = 0 // dernier passage à la copie locale : les fichiers suivants n'attendent plus
 addEventListener('fetch', e => {
-  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin || e.request.url.includes('/api')) return
+  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin || e.request.url.includes('/api') || e.request.url.includes('/version.json')) return
   const copie = () => caches.match(e.request, { ignoreSearch: true })
   if (Date.now() - relanceLe < 4e3) return e.respondWith(copie().then(r => r || fetch(e.request)))
   let fini = false

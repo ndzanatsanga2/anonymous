@@ -116,7 +116,7 @@ function motif(n, size) {
   const q = [0, 1, 2, 3].map(i => `<path transform="translate(${i % 2 * 12} ${(i >> 1) * 12})" d="${sh[(h >>> (3 + i * 4)) % 6]}"/>`).join('')
   return `<svg class="mo" width="${size}" height="${size}" viewBox="0 0 48 48" aria-hidden="true"><path fill="${pal[0]}" d="M0 0H48V48H0Z"/><g fill="${pal[1]}">${['', 'translate(48 0) scale(-1 1)', 'translate(0 48) scale(1 -1)', 'translate(48 48) scale(-1 -1)'].map(t => `<g transform="${t}">${q}</g>`).join('')}</g></svg>`
 }
-const img = (n, c = '') => `<img src="img/${n}.webp" alt="" class="${c}" width="800" height="980">`
+const img = (n, c = '') => `<img src="img/${n}.webp" alt="" class="${c}" decoding="sync" width="800" height="980">`
 // Chaque sujet a deux images ; la pensée garde toujours la même.
 const illustration = t => t.sujet + (parseInt(t.id.slice(-1), 16) % 2 ? '2' : '')
 const affiche = (n, corps, vers) => `<div class="affiche${corps.startsWith('<form') ? ' courte' : ''}">${img(n, 'fond')}${vers === undefined ? '' : `<button class="ic rond" data-a="go:${vers}" aria-label="Retour"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>`}${corps}</div>`
@@ -155,7 +155,7 @@ const V = {
   recuperation: () => affiche('cle', `<form class="feuille" data-f="recuperation"><h1>Retrouver ton compte</h1>${surnom}<div><label for="cs">Code de secours</label><input id="cs" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX" required></div>${mdp('Nouveau mot de passe', 'new-password')}${err}<button class="go">Changer le mot de passe</button><small>Tes autres appareils seront déconnectés et tu recevras un nouveau code.</small></form>`, 'accueil'),
   code: () => affiche('cle', `<div class="feuille"><h1>Note ce code maintenant</h1><p>Sans e-mail, c'est le seul moyen de retrouver ton compte si tu oublies ton mot de passe. Il ne sera plus affiché.</p><div class="code">${esc(code)}</div><button class="alt" data-a="copier">Copier le code</button><button class="go" data-a="note">Je l'ai noté</button></div>`),
   sujets: () => `<div class="scr pad"><h1>De quoi veux-tu parler ?</h1><p>Choisis au moins un sujet. Tu pourras changer plus tard. « Politique » et « Croyances » peuvent révéler tes opinions : ils sont facultatifs.</p>${puces()}${err}<button class="go" data-a="sujets" ${choix.length ? '' : 'disabled'}>Continuer</button></div>`,
-  profil: () => `<header class="top"><h1>Profil</h1></header><div class="scr pad"><div class="moi">${motif(moi.surnom, 84)}<div><h2>${esc(moi.surnom)}</h2><small>Ce motif est dessiné à partir de ton surnom.</small></div></div><h3>Mes sujets</h3>${puces()}${err}<button class="go" data-a="sujets" ${choix.length && [...choix].sort().join() !== [...moi.sujets].sort().join() ? '' : 'disabled'}>Enregistrer mes sujets</button><h3>Compte</h3><button class="alt" data-a="verif:nouveau_code">Créer un nouveau code de secours</button><button class="alt" data-a="go:bloques">Personnes bloquées</button>${moi.role === 'moderateur' ? '<button class="alt" data-a="go:moderation">Modération</button>' : ''}${boutonAvis()}${boutonInstaller()}<button class="alt" data-a="sortir">Se déconnecter</button><button class="txt bad" data-a="verif:suppression">Supprimer mon compte</button>${LIENS}</div>`,
+  profil: () => `<header class="top"><h1>Profil</h1></header><div class="scr pad"><div class="moi">${motif(moi.surnom, 84)}<div><h2>${esc(moi.surnom)}</h2><small>Ce motif est dessiné à partir de ton surnom.</small></div></div><h3>Mes sujets</h3>${puces()}${err}<button class="go" data-a="sujets" ${choix.length && [...choix].sort().join() !== [...moi.sujets].sort().join() ? '' : 'disabled'}>Enregistrer mes sujets</button><h3>Compte</h3><button class="alt" data-a="verif:nouveau_code">Créer un nouveau code de secours</button><button class="alt" data-a="go:bloques">Personnes bloquées</button>${moi.role === 'moderateur' ? '<button class="alt" data-a="go:moderation">Modération</button>' : ''}${boutonAvis()}${boutonInstaller()}<button class="alt" data-a="sortir">Se déconnecter</button><button class="txt bad" data-a="verif:suppression">Supprimer mon compte</button>${LIENS}<small class="liens">Version ${VERSION.slice(8, 14)}${prete ? ', mise à jour en attente' : ''}</small></div>`,
 }
 const PUBLIC = ['accueil', 'inscription', 'connexion', 'recuperation']
 function page() { // la page demandée, corrigée selon l'état du compte
@@ -331,33 +331,68 @@ setInterval(tic, 500); setInterval(relire, 1e3); document.addEventListener('visi
 setInterval(() => { if (cherche && !document.hidden) lancer(chercher, $('#view')) }, 4e3)
 document.addEventListener('scroll', e => { if (page() === 'mur' && liste && e.target.className === 'scr') murY = e.target.scrollTop }, true)
 addEventListener('hashchange', () => { window.reprise = false; if ($('#dlg').open) $('#dlg').close(); route() })
-// Mise à jour sans rien fermer : la nouvelle version se télécharge en arrière-plan, puis l'application se relance
-// quand rien n'est en cours (ni saisie, ni recherche, ni fenêtre, ni lecture plus bas), en gardant l'écran affiché.
-const VERSION = 'version-locale', SW = navigator.serviceWorker
-let prete = '', touche = 0
-const demander = () => { if (SW.controller) SW.controller.postMessage('version') }
-const verifier = () => { if (!document.hidden) SW.getRegistration().then(r => r && r.update()).then(demander).catch(() => {}) }
-const calme = () => !document.hidden && Date.now() - touche > 5e3 && ['accueil', 'mur', 'salon', 'conversations', 'profil'].includes(page()) && !cherche && !filtre && !window.reprise
-  && !$('#dlg').open && $('#toast').hidden && !$('#view form') && String(choix) === String(moi?.sujets || []) && ![...document.querySelectorAll('.scr')].some(e => e.scrollTop > 4)
+// Mise à jour sans rien fermer. L'application compare sa version à celle du serveur ; si elle a changé, la nouvelle se
+// télécharge en arrière-plan, puis l'application se relance quand rien n'est en cours, en gardant l'écran et la lecture.
+const VERSION = 'version-locale', SW = navigator.serviceWorker, ESSAI = 6e5
+let prete = '', preteLe = 0, rangee = '', touche = 0, veille = Date.now(), controleLe = 0
+const demander = () => { if (SW && SW.controller) SW.controller.postMessage('version') }
+async function verifier() {
+  if (document.hidden || Date.now() - controleLe < 3e3) return
+  controleLe = Date.now()
+  try {
+    const r = await fetch('version.json?' + Date.now(), { cache: 'no-store' }), v = r.ok && (await r.json()).version
+    if (!v || v === VERSION) { prete = ''; return }
+    if (prete !== v) { prete = v; preteLe = Date.now() }
+    if (SW) { const g = await SW.getRegistration(); if (g) await g.update(); demander() }
+  } catch {} // hors connexion : on réessaiera
+}
+const calme = () => !document.hidden && Date.now() - touche > 3e3 && ['accueil', 'mur', 'salon', 'conversations', 'profil'].includes(page()) && !cherche && !window.reprise
+  && !$('#dlg').open && $('#toast').hidden && !$('#view form') && String(choix) === String(moi?.sujets || []) && (page() !== 'mur' || liste)
+// Les images visibles voyagent avec l'écran gardé : pas de trou à l'affichage.
+async function ecranGarde() {
+  const z = $('#view').cloneNode(true), vues = [...$('#view').querySelectorAll('img')], copies = z.querySelectorAll('img')
+  await Promise.all(vues.map(async (i, n) => {
+    const r = i.getBoundingClientRect(); if (r.bottom < 0 || r.top > innerHeight) return
+    const b = await (await fetch(i.src)).blob()
+    copies[n].src = await new Promise((f, x) => { const l = new FileReader(); l.onload = () => f(l.result); l.onerror = x; l.readAsDataURL(b) })
+    copies[n].dataset.vraie = i.src
+  }))
+  return z.innerHTML
+}
 async function relancer() {
-  if (!prete || !calme()) return
+  // La nouvelle version est rangée sur le téléphone, ou l'attente a assez duré : le réseau fera le reste.
+  if (!prete || !calme() || rangee !== prete && Date.now() - preteLe < 2e4) return
   const v = prete; prete = ''
   try {
-    if (sessionStorage.getItem('version') === v) return // déjà essayé : ne jamais tourner en rond
+    const [vu, le] = (sessionStorage.getItem('version') || '').split(' ')
+    if (vu === v && Date.now() - le < ESSAI) return // déjà essayé : ne pas tourner en rond
     if (!(await fetch('./', { method: 'HEAD', cache: 'no-store' })).ok) return
+    const html = await ecranGarde()
     if (!calme()) { prete = v; return }
-    sessionStorage.setItem('version', v)
-    sessionStorage.setItem('ecran', JSON.stringify({ page: location.hash, html: $('#view').innerHTML, style: $('#view').className }))
-  } catch { return } // hors connexion : on réessaiera au prochain contrôle
-  SW.controller?.postMessage('relance'); location.reload()
+    sessionStorage.setItem('version', v + ' ' + Date.now())
+    sessionStorage.setItem('ecran', JSON.stringify({ page: location.hash, html, style: $('#view').className, haut: $('.scr')?.scrollTop || 0, gauche: $('.file')?.scrollLeft || 0, mur: page() === 'mur' && { liste, num, suite, filtre } }))
+  } catch { return }
+  if (rangee === v) SW.controller?.postMessage('relance')
+  location.reload()
 }
 if (SW) {
   SW.register('sw.js').catch(() => {})
-  SW.addEventListener('message', e => { if (!e.data?.version) return relire(true); prete = e.data.version === VERSION ? '' : e.data.version; relancer() })
-  SW.addEventListener('controllerchange', demander)
-  ;['pointerdown', 'touchmove', 'keydown', 'wheel'].forEach(t => document.addEventListener(t, () => { touche = Date.now() }, { passive: true }))
-  document.addEventListener('visibilitychange', verifier); setInterval(verifier, 3e5); setInterval(relancer, 1e3); demander()
+  SW.addEventListener('message', e => { if (!e.data?.version) return relire(true); rangee = e.data.version; relancer() })
+  SW.addEventListener('controllerchange', demander); demander()
 }
-async function demarrer() { try { await charger(); panne = '' } catch (x) { panne = x.message } await route(); if (window.reprise) { window.reprise = false; dessiner() } }
+;['pointerdown', 'touchstart', 'touchmove', 'keydown', 'wheel', 'scroll'].forEach(t => document.addEventListener(t, () => { touche = Date.now() }, { passive: true, capture: true }))
+document.addEventListener('visibilitychange', verifier); ['pageshow', 'focus', 'online'].forEach(t => addEventListener(t, verifier))
+// Certains iPhone ne préviennent pas au réveil : un trou dans l'horloge le révèle.
+setInterval(() => { const n = Date.now(), reveil = n - veille > 5e3; veille = n; if (reveil || n - controleLe > 6e4) verifier(); relancer() }, 1e3)
+async function demarrer() {
+  try { await charger(); panne = '' } catch (x) { panne = x.message }
+  const r = window.reprise
+  if (r && r.mur && moi) { ({ liste, num, suite, filtre } = r.mur); murY = r.haut; murLe = Date.now() }
+  await route()
+  if (window.reprise) { // les vraies images d'abord, une seconde et demie au plus
+    await Promise.race([Promise.all([...document.querySelectorAll('[data-vraie]')].map(i => { const n = new Image(); n.src = i.dataset.vraie; return n.decode().catch(() => {}) })), new Promise(f => setTimeout(f, 1500))])
+  }
+  if (window.reprise) { window.reprise = false; dessiner(); if ($('.scr')) $('.scr').scrollTop = r.haut; if ($('.file')) $('.file').scrollLeft = r.gauche }
+}
 demarrer()
 })()

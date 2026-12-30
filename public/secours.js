@@ -5,11 +5,12 @@
   try {
     var s = JSON.parse(sessionStorage.getItem('ecran')); sessionStorage.removeItem('ecran')
     if (s && s.page === location.hash) {
-      window.reprise = true
+      window.reprise = s
       var o = new MutationObserver(function () { // dès que la page existe, avant son premier affichage
         if (!document.getElementById('toast')) return
         o.disconnect(); vue = document.getElementById('view'); debut = vue.innerHTML
-        vue.innerHTML = s.html.replace(/<img /g, '<img decoding="sync" '); vue.className = s.style
+        vue.innerHTML = s.html; vue.className = s.style
+        var z = vue.querySelector('.scr'), l = vue.querySelector('.file'); if (z) z.scrollTop = s.haut; if (l) l.scrollLeft = s.gauche
       })
       o.observe(document.documentElement, { childList: true, subtree: true })
     }
