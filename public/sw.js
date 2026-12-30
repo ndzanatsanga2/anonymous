@@ -4,6 +4,8 @@ const C = 'version-locale', F = ['./', 'style.css', 'app.js', 'secours.js', 'man
 const frais = f => new Request(f, { cache: 'no-cache' })
 addEventListener('install', e => e.waitUntil((async () => {
   const c = await caches.open(C); await c.addAll(F.map(frais))
+  // Mise en ligne encore en cours : les fichiers ne vont pas ensemble, on réessaiera au prochain contrôle.
+  if (!(await (await c.match('app.js')).text()).includes(C)) throw Error('version incomplète')
   const vues = (await Promise.all((await caches.keys()).filter(k => k !== C).map(async k => (await (await caches.open(k)).keys()).map(r => r.url)))).flat()
   await Promise.all([...new Set(vues)].filter(u => u.endsWith('.webp')).map(async u => { if (!await c.match(u)) await c.add(frais(u)).catch(() => {}) }))
   await skipWaiting()
