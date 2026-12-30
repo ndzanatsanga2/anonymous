@@ -193,7 +193,7 @@ const A = {
     const debut = !moi.sujets.length; moi.sujets = [...choix]; liste = null; if (debut) return aller('mur'); dessiner(); toast('Sujets enregistrés.')
   },
   copier() { return navigator.clipboard.writeText(code).then(() => toast('Code copié.'), () => toast('Copie impossible. Note le code à la main.')) },
-  note() { code = ''; if (moi) aller('mur'); else aller('connexion') },
+  async note() { if (!moi) await charger(); code = ''; aller(moi ? 'mur' : 'connexion') }, // réseau lent : le compte n'est pas encore chargé
   filtre(k) { filtre = k; liste = null; const x = $('.file').scrollLeft; const p = ouvrir(); $('.file').scrollLeft = x; return p.then(() => { if ($('.file')) $('.file').scrollLeft = x }) },
   async commencer() { cherche = Date.now(); dessiner(); await chercher() },
   annuler() { arreter(); dessiner() },
