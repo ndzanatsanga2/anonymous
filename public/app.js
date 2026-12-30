@@ -346,7 +346,7 @@ async function verifier() {
     if (SW) { const g = await SW.getRegistration(); if (g) await g.update(); demander() }
   } catch {} // hors connexion : on réessaiera
 }
-const calme = () => !document.hidden && Date.now() - touche > 3e3 && ['accueil', 'mur', 'salon', 'conversations', 'profil'].includes(page()) && !cherche && !window.reprise
+const calme = () => !document.hidden && Date.now() - touche > 1500 && ['accueil', 'mur', 'salon', 'conversations', 'profil'].includes(page()) && !cherche && !window.reprise
   && !$('#dlg').open && $('#toast').hidden && !$('#view form') && String(choix) === String(moi?.sujets || []) && (page() !== 'mur' || liste)
 // Les images visibles voyagent avec l'écran gardé : pas de trou à l'affichage.
 async function ecranGarde() {
@@ -383,7 +383,7 @@ if (SW) {
 ;['pointerdown', 'touchstart', 'touchmove', 'keydown', 'wheel', 'scroll'].forEach(t => document.addEventListener(t, () => { touche = Date.now() }, { passive: true, capture: true }))
 document.addEventListener('visibilitychange', verifier); ['pageshow', 'focus', 'online'].forEach(t => addEventListener(t, verifier))
 // Certains iPhone ne préviennent pas au réveil : un trou dans l'horloge le révèle.
-setInterval(() => { const n = Date.now(), reveil = n - veille > 5e3; veille = n; if (reveil || n - controleLe > 6e4) verifier(); relancer() }, 1e3)
+setInterval(() => { const n = Date.now(), reveil = n - veille > 5e3; veille = n; if (reveil || n - controleLe > 15e3) verifier(); relancer() }, 1e3)
 async function demarrer() {
   try { await charger(); panne = '' } catch (x) { panne = x.message }
   const r = window.reprise
