@@ -1,0 +1,16 @@
+{
+  "$schema": "https://supabase.com/schemas/config/v1.json",
+  "project_id": "anonymous",
+  "db": { "major_version": 17 },
+  "storage": { "enabled": false },
+  "auth": {
+    // Les comptes sont créés seulement par la fonction serveur « compte ».
+    "enable_signup": false,
+    "enable_anonymous_sign_ins": false,
+    "minimum_password_length": 8
+  },
+  "functions": {
+    // L'inscription se fait sans session : la fonction vérifie elle-même les jetons.
+    "compte": { "verify_jwt": false }
+  }
+}
