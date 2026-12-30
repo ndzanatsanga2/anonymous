@@ -1,0 +1,160 @@
+// Seul point d'entrée du serveur. Le navigateur envoie { f: fonction, a: paramètres }.
+import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
+import { promisify } from 'node:util'
+import pg from 'pg'
+
+const base = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 3, idleTimeoutMillis: 5000 })
+base.on('error', e => console.error('base', e.code)) // connexion inactive fermée par Neon
+// Fonctions SQL que l'application peut appeler. Chacune vérifie elle-même le compte et les droits.
+const LIGNES = ['mur', 'mes_conversations', 'conversations_finies', 'mes_blocages', 'a_traiter', 'suspendus']
+const VALEUR = ['moi', 'choisir_sujets', 'publier', 'repondre', 'supprimer', 'masquer', 'signaler', 'lire_pensee', 'chercher', 'arreter_recherche',
+  'ecrire', 'decider', 'quitter', 'lire_conversation', 'bloquer', 'debloquer', 'traiter', 'lever_suspension', 'avertissement_lu']
+const COOKIE = '__Host-session', JOUR = 86400
+
+class Refus extends Error { constructor(m, statut = 400) { super(m); this.statut = statut } }
+const sha = t => createHash('sha256').update(t).digest('hex')
+const hacher = promisify(scrypt), COUT = { N: 32768, r: 8, p: 3, maxmem: 64 << 20 }
+async function empreinteMdp(mdp, sel = randomBytes(16)) { return sel.toString('hex') + ':' + (await hacher(mdp.normalize('NFC'), sel, 32, COUT)).toString('hex') }
+async function verifier(mdp, garde) {
+  // Même travail si le compte n'existe pas, pour ne rien révéler par le temps de réponse.
+  const [sel, attendu] = (garde || '00'.repeat(16) + ':' + '00'.repeat(32)).split(':')
+  const recu = (await empreinteMdp(String(mdp ?? '').slice(0, 200), Buffer.from(sel, 'hex'))).split(':')[1]
+  return timingSafeEqual(Buffer.from(recu, 'hex'), Buffer.from(attendu, 'hex')) && !!garde
+}
+function motDePasse(v) {
+  if (typeof v !== 'string' || v.length < 8 || v.length > 72) throw new Refus('Le mot de passe doit avoir entre 8 et 72 caractères.')
+  return v
+}
+function nouveauCode() { // 80 bits, sans caractères ambigus
+  const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+  return [...randomBytes(16)].map(x => A[x % 32]).join('').replace(/(.{4})(?=.)/g, '$1-')
+}
+const empreinteCode = c => sha(String(c ?? '').toUpperCase().replace(/[^A-Z0-9]/g, ''))
+const nettoyerSurnom = s => String(s ?? '').normalize('NFC').trim().slice(0, 40)
+
+async function limite(cle, action, max, secondes, message) {
+  const { rows } = await base.query('select public.limiter($1, $2, $3, $4) as ok', [cle, action, max, secondes])
+  if (!rows[0].ok) throw new Refus(message, 429)
+}
+const HEURE = 'Trop d\'essais. Réessaie plus tard.'
+const parSurnom = async s => (await base.query('select p.id, p.surnom, i.mdp, i.code from public.profils p join public.identifiants i using (id) where lower(p.surnom) = lower($1)', [s])).rows[0]
+
+async function ouvrirSession(id) {
+  const jeton = randomBytes(32).toString('base64url')
+  await base.query('insert into public.sessions (empreinte, membre) values ($1, $2)', [sha(jeton), id])
+  return cookie(jeton, 60 * JOUR)
+}
+const cookie = (v, age) => `${COOKIE}=${v}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${age}`
+const jetonDe = req => (req.headers.get('cookie') ?? '').split(/;\s*/).find(c => c.startsWith(COOKIE + '='))?.slice(COOKIE.length + 1)
+async function connecte(req) {
+  const j = jetonDe(req); if (!j) return null
+  const { rows } = await base.query('select membre, expire < now() + interval \'30 days\' as vieux from public.sessions where empreinte = $1 and expire > now()', [sha(j)])
+  if (rows[0]?.vieux) await base.query('update public.sessions set expire = now() + interval \'60 days\' where empreinte = $1', [sha(j)])
+  return rows[0]?.membre ?? null
+}
+
+const COMPTE = {
+  async inscription(a, ip) {
+    const surnom = nettoyerSurnom(a.surnom)
+    if (!/^[A-Za-z0-9_À-ÖØ-öø-ÿ]{3,20}$/.test(surnom)) throw new Refus('Surnom : 3 à 20 lettres, chiffres ou « _ ».')
+    if (surnom.replace(/\D/g, '').length > 5) throw new Refus('Le surnom ne peut pas ressembler à un numéro.')
+    if (/^(admin|mod[ée]rat|support|anonymous)/i.test(surnom)) throw new Refus('Ce surnom est réservé.')
+    if (/whatsapp|snapchat|telegram|facebook|tiktok|insta(_|gram|\d|$)/i.test(surnom)) throw new Refus('Le surnom ne peut pas indiquer un compte social.')
+    const mdp = motDePasse(a.mot_de_passe)
+    if (a.majeur !== true) throw new Refus('Il faut avoir 18 ans ou plus.')
+    await limite(ip, 'essai', 30, 3600, HEURE)
+    if (await parSurnom(surnom)) throw new Refus('Ce surnom est déjà pris.', 409)
+    await limite(ip, 'inscription', 3, JOUR, 'Trop de comptes créés depuis cette connexion. Réessaie demain.')
+    await limite('tous', 'inscription', 200, 3600, 'Beaucoup d\'inscriptions en ce moment. Réessaie plus tard.')
+    const code = nouveauCode()
+    try {
+      const { rows } = await base.query('select public.creer_compte($1, $2, $3) as id', [surnom, await empreinteMdp(mdp), empreinteCode(code)])
+      return { d: { code }, cookie: await ouvrirSession(rows[0].id) }
+    } catch (e) { if (e.code === '23505') throw new Refus('Ce surnom est déjà pris.', 409); throw e }
+  },
+  async connexion(a, ip) {
+    const surnom = nettoyerSurnom(a.surnom)
+    await limite(ip, 'connexion', 60, 900, HEURE)
+    await limite(sha(ip + surnom.toLowerCase()), 'connexion', 10, 900, HEURE)
+    await limite(sha('surnom ' + surnom.toLowerCase()), 'connexion', 100, 3600, HEURE)
+    const c = await parSurnom(surnom)
+    if (!await verifier(a.mot_de_passe, c?.mdp)) throw new Refus('Surnom ou mot de passe incorrect.', 403)
+    return { d: true, cookie: await ouvrirSession(c.id) }
+  },
+  async recuperation(a, ip) {
+    const mdp = motDePasse(a.mot_de_passe)
+    await limite(ip, 'recuperation', 10, 3600, HEURE)
+    const c = await parSurnom(nettoyerSurnom(a.surnom)), donne = empreinteCode(a.code)
+    if (!c || c.code !== donne) throw new Refus('Surnom ou code incorrect.', 403)
+    const code = nouveauCode()
+    const { rowCount } = await base.query('update public.identifiants set mdp = $2, code = $3 where id = $1 and code = $4', [c.id, await empreinteMdp(mdp), empreinteCode(code), donne])
+    if (!rowCount) throw new Refus('Surnom ou code incorrect.', 403)
+    await base.query('delete from public.sessions where membre = $1', [c.id]) // déconnecte tous les appareils
+    return { d: { code }, cookie: await ouvrirSession(c.id) }
+  },
+  async deconnexion(a, ip, req) {
+    const j = jetonDe(req); if (j) await base.query('delete from public.sessions where empreinte = $1', [sha(j)])
+    return { d: true, cookie: cookie('', 0) }
+  },
+  async nouveau_code(a, ip, req) {
+    const id = await confirmer(a, req), code = nouveauCode()
+    await base.query('update public.identifiants set code = $2 where id = $1', [id, empreinteCode(code)])
+    return { d: { code } }
+  },
+  async suppression(a, ip, req) {
+    await base.query('delete from public.profils where id = $1', [await confirmer(a, req)])
+    return { d: true, cookie: cookie('', 0) }
+  },
+}
+async function confirmer(a, req) { // redemande le mot de passe pour une action sensible
+  const id = await connecte(req); if (!id) throw new Refus('Reconnecte-toi.', 401)
+  await limite(id, 'verification', 10, 3600, HEURE)
+  const { rows } = await base.query('select mdp from public.identifiants where id = $1', [id])
+  if (!await verifier(a.mot_de_passe, rows[0]?.mdp)) throw new Refus('Mot de passe incorrect.', 403)
+  return id
+}
+
+async function appeler(f, a, membre) {
+  const cles = Object.keys(a).filter(k => /^p_[a-z]+$/.test(k)), args = cles.map((k, i) => `${k} => $${i + 1}`).join(', ')
+  const c = await base.connect()
+  try {
+    // Prend le rôle sans droits et fixe l'identité, pour cette transaction seulement.
+    await c.query(`begin; set local role appli; set local app.membre = '${membre}'`)
+    const { rows } = await c.query(LIGNES.includes(f) ? `select * from public.${f}(${args})` : `select public.${f}(${args}) as v`, cles.map(k => a[k]))
+    await c.query('commit')
+    return LIGNES.includes(f) ? rows : rows[0].v === '' ? null : rows[0].v
+  } catch (e) { await c.query('rollback').catch(() => {}); throw e } finally { c.release() }
+}
+
+let menageLe = 0
+async function menage() { menageLe = Date.now(); await base.query('select public.menage()') }
+
+const rep = (corps, status = 200, sup = {}) => Response.json(corps, { status, headers: { 'Cache-Control': 'no-store', ...sup } })
+export async function POST(req) {
+  try {
+    // Refuse les demandes venues d'un autre site.
+    if (!['same-origin', null].includes(req.headers.get('sec-fetch-site')) || !req.headers.get('content-type')?.startsWith('application/json')) throw new Refus('Demande refusée.', 403)
+    const t = await req.text(); if (t.length > 10000) throw new Refus('Demande trop longue.', 413)
+    let d; try { d = JSON.parse(t) } catch { throw new Refus('Demande illisible.') }
+    const f = d?.f, a = d?.a && typeof d.a === 'object' ? d.a : {}
+    if (Object.hasOwn(COMPTE, f)) {
+      const adresse = req.headers.get('x-real-ip') ?? 'inconnue' // fixée par Vercel, jamais gardée en clair
+      const r = await COMPTE[f](a, createHmac('sha256', process.env.DATABASE_URL).update(adresse).digest('hex'), req)
+      return rep({ d: r.d }, 200, r.cookie ? { 'Set-Cookie': r.cookie } : {})
+    }
+    if (!LIGNES.includes(f) && !VALEUR.includes(f)) throw new Refus('Action inconnue.', 404)
+    const m = await connecte(req); if (!m) throw new Refus('Reconnecte-toi.', 401)
+    if (Date.now() - menageLe > 6e4) await menage()
+    return rep({ d: await appeler(f, a, m) })
+  } catch (e) {
+    if (e instanceof Refus) return rep({ erreur: e.message }, e.statut)
+    if (e.code === 'P0001') return rep({ erreur: e.message }, 400) // message écrit dans nos fonctions SQL
+    if (/^(22|23|42883)/.test(e.code ?? '')) return rep({ erreur: 'Demande refusée.' }, 400)
+    console.error(e.code ?? e.name) // jamais de surnom, de texte ni de mot de passe
+    return rep({ erreur: 'Le service a un problème. Réessaie dans un instant.' }, 500)
+  }
+}
+// Appelée une fois par jour par Vercel, pour effacer même si personne ne vient. Sans danger si on la répète.
+export async function GET() {
+  try { if (Date.now() - menageLe > 6e4) await menage(); return rep({ ok: true }) } catch (e) { console.error(e.code ?? e.name); return rep({ ok: false }, 500) }
+}

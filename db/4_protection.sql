@@ -20,14 +20,12 @@ create table public.essais (
 create index essais_conversation on public.essais (conversation);
 alter table public.blocages enable row level security;
 alter table public.essais enable row level security;
-revoke all on public.blocages, public.essais from anon, authenticated;
-grant all on public.blocages, public.essais to service_role;
 
 -- Un compte suspendu ne peut plus rien appeler.
 create or replace function public.membre() returns uuid language plpgsql stable security definer set search_path = '' as $$
 declare v public.profils;
 begin
-  select * into v from public.profils where id = (select auth.uid());
+  select * into v from public.profils where id = public.uid();
   if v.id is null then raise exception 'Reconnecte-toi.'; end if;
   if v.suspendu then raise exception 'Ton compte est suspendu.'; end if;
   return v.id;
@@ -109,7 +107,7 @@ drop function public.ecrire(uuid, text);
 create function public.ecrire(p_id uuid, p_texte text) returns text
 language plpgsql security definer set search_path = '' as $$
 declare m uuid := public.membre(); brut text := public.nettoyer(p_texte, 500); c public.conversations := public.en_cours(p_id, m);
-  moi boolean := c.a = m; autre uuid := case when c.a = m then c.b else c.a end; t text := public.masquer_infos(brut);
+  moi boolean := c.a = m; t text := public.masquer_infos(brut);
   suite text; ids bigint[]; k int; etat text := 'ok';
 begin
   perform public.freiner(m, 'message_min', 20, 60, 'Doucement. Attends un instant avant d''écrire encore.');
@@ -130,13 +128,11 @@ begin
     select count(*) into k from public.essais where conversation = p_id and de_a = moi and cree_le > now() - interval '24 hours';
     if k >= 3 then
       update public.conversations set finie_le = clock_timestamp() where id = p_id;
-      perform public.prevenir(autre, p_id);
       return 'fermee';
     end if;
     etat := case k when 1 then 'masque' else 'dernier' end;
   end if;
   insert into public.messages (conversation, de_a, texte) values (p_id, moi, left(t, 500));
-  perform public.prevenir(autre, p_id);
   return etat;
 end $$;
 
@@ -145,20 +141,20 @@ end $$;
 create function public.personne(p_id uuid, p_membre uuid) returns uuid language sql stable security definer set search_path = '' as $$
   select auteur from public.pensees where id = p_id
   union all select auteur from public.reponses where id = p_id
-  union all select case when a = p_membre then b else a end from public.conversations where id = p_id and p_membre in (a, b)
+  union all select case when a = p_membre then b else a end from public.conversations
+    where id = p_id and p_membre in (a, b) and (coalesce(finie_le, fin) is null or coalesce(finie_le, fin) > now() - interval '24 hours')
 $$;
 
 create function public.bloquer(p_id uuid) returns void
 language plpgsql security definer set search_path = '' as $$
-declare m uuid := public.membre(); v uuid := public.personne(p_id, m); c uuid;
+declare m uuid := public.membre(); v uuid := public.personne(p_id, m);
 begin
   if v is null then raise exception 'Cette personne n''est plus là.'; end if;
   if v = m then raise exception 'Tu ne peux pas te bloquer.'; end if;
   insert into public.blocages (membre, vise) values (m, v) on conflict do nothing;
   insert into public.paires values (least(m, v), greatest(m, v)) on conflict do nothing;
-  for c in update public.conversations set finie_le = clock_timestamp()
-    where finie_le is null and (fin is null or fin > now()) and m in (a, b) and v in (a, b) returning id
-  loop perform public.prevenir(v, c); end loop;
+  update public.conversations set finie_le = clock_timestamp()
+    where finie_le is null and (fin is null or fin > now()) and m in (a, b) and v in (a, b);
 end $$;
 create function public.mes_blocages() returns table (id uuid, surnom text)
 language plpgsql stable security definer set search_path = '' as $$
@@ -214,7 +210,8 @@ begin
     select auteur, 'pensee' as o, texte from public.pensees where id = p_id
     union all select auteur, 'reponse', texte from public.reponses where id = p_id) x;
   if o is null then
-    select * into c from public.conversations where id = p_id and m in (a, b);
+    select * into c from public.conversations
+      where id = p_id and m in (a, b) and (coalesce(finie_le, fin) is null or coalesce(finie_le, fin) > now() - interval '24 hours');
     if c.id is null then raise exception 'Il n''y a plus rien à signaler ici.'; end if;
     o := 'conversation'; v := public.personne(p_id, m);
     select string_agg(case when x.de_a = (c.a = m) then 'Auteur du signalement : ' else 'Personne signalée : ' end || x.texte, E'\n' order by x.n) into t
@@ -261,7 +258,7 @@ end $$;
 -- classer : rien ; retirer : efface le contenu ; avertir et suspendre : l'effacent aussi.
 create function public.traiter(p_cible uuid, p_surnom text, p_decision text) returns void
 language plpgsql security definer set search_path = '' as $$
-declare m uuid := public.moderateur(); v uuid; c record;
+declare m uuid := public.moderateur(); v uuid;
 begin
   if p_decision not in ('classer', 'retirer', 'avertir', 'suspendre') then raise exception 'Décision inconnue.'; end if;
   select id into v from public.profils where lower(surnom) = lower(p_surnom);
@@ -278,9 +275,8 @@ begin
     update public.profils set suspendu = true where id = v;
     delete from public.attente where membre = v;
   end if;
-  for c in update public.conversations set finie_le = clock_timestamp()
-    where finie_le is null and (id = p_cible or p_decision = 'suspendre' and v in (a, b)) returning id, a, b
-  loop perform public.prevenir(c.a, c.id); perform public.prevenir(c.b, c.id); end loop;
+  update public.conversations set finie_le = clock_timestamp()
+    where finie_le is null and (id = p_cible or p_decision = 'suspendre' and v in (a, b));
 end $$;
 
 create function public.suspendus() returns table (surnom text) language plpgsql stable security definer set search_path = '' as $$
@@ -298,12 +294,19 @@ begin
   delete from public.conversations where finie_le < now() - interval '24 hours';
   delete from public.attente where vu_le < now() - interval '1 minute';
   delete from public.signalements where traite_le < now() - interval '90 days';
+  delete from public.sessions where expire < now();
+  delete from public.limites where debut < now() - interval '2 days';
 end $$;
-select cron.schedule('journal', '17 3 * * *', $$delete from cron.job_run_details where end_time < now() - interval '2 days'$$);
 
 revoke execute on function public.bloques, public.masquer_suite, public.masquer_infos, public.ecrire, public.personne, public.bloquer,
   public.mes_blocages, public.debloquer, public.conversations_finies, public.moderateur, public.a_traiter, public.traiter,
-  public.suspendus, public.lever_suspension, public.avertissement_lu from public, anon, authenticated;
+  public.suspendus, public.lever_suspension, public.avertissement_lu from public;
 grant execute on function public.ecrire, public.bloquer, public.mes_blocages, public.debloquer, public.conversations_finies,
-  public.a_traiter, public.traiter, public.suspendus, public.lever_suspension, public.avertissement_lu to authenticated;
-grant execute on function public.masquer_infos, public.masquer_suite to service_role;
+  public.a_traiter, public.traiter, public.suspendus, public.lever_suspension, public.avertissement_lu to appli;
+
+-- Profil de la personne connectée. Fonctionne aussi pour un compte suspendu, pour l'en informer.
+create function public.moi() returns jsonb language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object('surnom', surnom, 'sujets', sujets, 'role', role, 'suspendu', suspendu, 'a_avertir', a_avertir)
+  from public.profils where id = public.uid()
+$$;
+grant execute on function public.moi to appli;

@@ -2,49 +2,28 @@
 const $ = s => document.querySelector(s), esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt() + ';')
 const SUJETS = { sport: 'Sport', politique: 'Politique', humour: 'Humour', musique: 'Musique', relations: 'Relations', travail: 'Travail', croyances: 'Croyances' }
 const MOTIFS = { insultes: 'Insultes ou harcèlement', argent: 'Demande d\'argent', contacts: 'Partage ou demande de contacts', mineur: 'Semble mineur', danger: 'Menace ou danger' }
-const sb = CONFIG.url && supabase.createClient(CONFIG.url, CONFIG.cle)
 let moi = null, code = '', choix = [], toastT
 let liste = null, suite = false, num = 0, filtre = '', murY = 0, murLe = 0, fil = null, sujetEcrit = '', brouillon = {}
 // Conversations. « decalage » corrige l'horloge du téléphone avec celle du serveur.
-let convs = null, conv = null, decalage = 0, cherche = 0, nouveau = false, finies = [], bloques = null, dossiers = null, exclus = [], canal = null, lecture = 0
+let convs = null, conv = null, decalage = 0, cherche = 0, nouveau = false, finies = [], bloques = null, dossiers = null, exclus = [], lecture = 0, bouge = 0, reluLe = 0
 const ETAPES = [['5 minutes', 3e5, 6e4], ['1 heure', 36e5, 6e5], ['24 heures', 864e5, 72e5], ['permanente']]
 
-// Adresse technique tirée du surnom. Doit rester identique à adresse() dans la fonction « compte ».
-const adresse = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s.normalize('NFC').toLowerCase())))]
-  .map(x => x.toString(16).padStart(2, '0')).join('').slice(0, 40) + '@comptes.invalid'
-
-async function compte(action, d) {
-  const { data, error } = await sb.functions.invoke('compte', { body: { action, ...d } })
-  if (error) throw Error((await error.context?.json?.().catch(() => 0))?.erreur || 'Connexion impossible. Vérifie ton réseau.')
-  return data
+// Toutes les demandes passent par le serveur ; la session est dans un cookie que ce code ne peut pas lire.
+async function rpc(f, a = {}) {
+  let r, d
+  try { r = await fetch('/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ f, a }) }); d = await r.json() } catch { throw Error('Connexion impossible. Vérifie ton réseau.') }
+  if (r.ok) return d.d
+  if (r.status === 401 && moi) { vider(); moi = null; aller('accueil') }
+  throw Object.assign(Error(d.erreur || 'Le service a un problème. Réessaie dans un instant.'), { statut: r.status })
 }
-async function entrer(surnom, password) {
-  const { error } = await sb.auth.signInWithPassword({ email: await adresse(surnom), password })
-  if (error) throw Error(error.code === 'invalid_credentials' ? 'Surnom ou mot de passe incorrect.' : error.status === 429 ? 'Trop d\'essais. Attends quelques minutes.' : 'Connexion impossible. Vérifie ton réseau.')
-  await charger()
-}
+function vider() { liste = fil = convs = conv = null; cherche = 0; nouveau = false; bloques = dossiers = null; finies = []; brouillon = {}; filtre = '' }
 async function charger() {
-  const { data: { session } } = await sb.auth.getSession()
-  if (!session) return moi = null
-  const { data, error } = await sb.from('profils').select('surnom,sujets,role,suspendu,a_avertir').eq('id', session.user.id).maybeSingle()
-  if (error) throw Error('Connexion impossible. Vérifie ton réseau.')
-  if (!data) await sb.auth.signOut({ scope: 'local' })
-  liste = fil = convs = conv = null; cherche = 0; nouveau = false; bloques = dossiers = null; finies = []; brouillon = {}; filtre = ''
-  moi = data; choix = [...(data?.sujets || [])]
-  if (data && !data.suspendu) ecouter(session.user.id)
-  if (data?.a_avertir && !data.suspendu) feuille('<div class="in"><h2>Avertissement de la modération</h2><p>Un de tes textes a été retiré parce qu\'il ne respectait pas les règles : pas d\'insultes, pas de demande d\'argent, pas d\'informations personnelles. La prochaine fois, ton compte peut être suspendu.</p><button class="go" data-a="compris">J\'ai compris</button></div>')
-}
-// Le signal reçu dit seulement qu'une conversation a changé ; le contenu est relu auprès du serveur.
-async function ecouter(id) {
-  await sb.removeAllChannels(); await sb.realtime.setAuth()
-  canal = sb.channel('moi:' + id, { config: { private: true } }).on('broadcast', { event: 'maj' }, ({ payload }) => lancer(async () => {
-    const p = page()
-    if (p === 'conv' && convId() === payload.c) return majConv()
-    if (cherche) return chercher()
-    if (p === 'conversations') return ouvrir()
-    await voirNouveaux()
-  }, $('#view'))).subscribe()
+  vider()
+  try { moi = await rpc('moi') } catch (x) { if (x.statut !== 401) throw x; moi = null }
+  choix = [...(moi?.sujets || [])]
+  if (!moi || moi.suspendu) return
   voirNouveaux().catch(() => {})
+  if (moi.a_avertir) feuille('<div class="in"><h2>Avertissement de la modération</h2><p>Un de tes textes a été retiré parce qu\'il ne respectait pas les règles : pas d\'insultes, pas de demande d\'argent, pas d\'informations personnelles. La prochaine fois, ton compte peut être suspendu.</p><button class="go" data-a="compris">J\'ai compris</button></div>')
 }
 async function voirNouveaux() {
   convs = await rpc('mes_conversations'); caler(convs[0]); nouveau = convs.some(c => c.nouveau)
@@ -64,7 +43,7 @@ async function chercher() {
     else if (Date.now() - cherche > 4e4 && $('#attente')) $('#attente').textContent = 'Personne de nouveau pour l\'instant. Tu peux attendre ou revenir plus tard.'
   } catch (x) { cherche = 0; if (page() === 'salon') dessiner(); throw x }
 }
-function arreter() { if (cherche) { cherche = 0; rpc('arreter_recherche').catch(() => {}) } }
+function arreter() { if (cherche) { cherche = 0; if (moi) rpc('arreter_recherche').catch(() => {}) } }
 
 async function majConv() {
   const id = convId(), l = ++lecture, d = await rpc('lire_conversation', { p_id: id })
@@ -72,6 +51,7 @@ async function majConv() {
   const change = !conv || !d || conv.id !== d.id || conv.etape !== d.etape || conv.fin !== d.fin
   if (!d) $('#toast').hidden = true
   if (d && conv?.id === d.id && d.etape > conv.etape) toast(d.etape === 3 ? 'Vous êtes d\'accord tous les deux : la conversation est permanente.' : `Vous êtes d'accord tous les deux : ${ETAPES[d.etape][0]} de plus.`)
+  if (change || d.messages.at(-1)?.id !== conv.messages.at(-1)?.id) bouge = Date.now()
   caler(d); conv = d || false
   if (change) dessiner(); else messages()
 }
@@ -97,11 +77,6 @@ function tic() {
   if ($('#fil')) $('#fil').scrollTop = 1e9
 }
 
-async function rpc(f, args) {
-  const { data, error } = await sb.rpc(f, args)
-  if (error) throw Error(error.code === 'P0001' ? error.message : 'Connexion impossible. Vérifie ton réseau.')
-  return data
-}
 async function chargerMur(n = 0) {
   const f = filtre, d = await rpc('mur', { p_sujet: f || null, p_page: n })
   if (f !== filtre) return // un autre filtre a été choisi entre-temps
@@ -162,7 +137,7 @@ function page() { // la page demandée, corrigée selon l'état du compte
   const n = p.split('-')[0]
   return ['ecrire', 'pensee', 'salon', 'conversations', 'conv', 'profil', 'bloques'].includes(n) || n === 'moderation' && moi.role === 'moderateur' ? n : 'mur'
 }
-function dessiner() { const p = page(); $('#view').innerHTML = sb ? V[p]() + (['mur', 'salon', 'conversations', 'profil'].includes(p) ? onglets(p) : '') : '<div class="pad"><h1>Configuration absente</h1><p>Renseigne l\'adresse et la clé publique du projet dans config.js.</p></div>'; if (sb && p === 'conv') messages() }
+function dessiner() { const p = page(); $('#view').innerHTML = V[p]() + (['mur', 'salon', 'conversations', 'profil'].includes(p) ? onglets(p) : ''); if (p === 'conv') messages() }
 // Dessine l'écran demandé, puis charge ses données.
 async function ouvrir() {
   const p = page()
@@ -229,26 +204,26 @@ const A = {
   async supprimer(id) { await rpc('supprimer', { p_id: id }); A.fermer(); toast('Texte supprimé.'); await retirer(id) },
   async masquer(id) { await rpc('masquer', { p_id: id }); A.fermer(); toast('Texte masqué.', 'Annuler', async () => { await rpc('masquer', { p_id: id, p_actif: false }); liste = null; await ouvrir() }); await retirer(id) },
   motifs(id) { feuille(`<form data-f="signaler" data-id="${id}"><h2>Que se passe-t-il ?</h2>${Object.entries(MOTIFS).map(([k, v]) => `<label class="check"><input type="radio" name="motif" id="m-${k}" value="${k}" required>${v}</label>`).join('')}<small>Une copie est envoyée à la modération. L'autre personne n'est pas prévenue, et un texte du mur disparaît pour toi.</small>${err}<button class="go">Envoyer le signalement</button><button type="button" class="txt" data-a="fermer">Annuler</button></form>`) },
-  async sortir() { arreter(); await sb.removeAllChannels(); await sb.auth.signOut({ scope: 'local' }); moi = liste = fil = convs = conv = null; nouveau = false; brouillon = {}; aller('accueil') },
+  async sortir() { arreter(); await rpc('deconnexion'); vider(); moi = null; aller('accueil') },
   verif(a) {
     const s = a === 'suppression'
-    feuille(`<form data-f="${a}"><h2>${s ? 'Supprimer ton compte ?' : 'Nouveau code de secours'}</h2><p>${s ? 'Ton surnom et tout ce que tu as écrit seront effacés, sauf les copies jointes à un signalement. Tes conversations s\'arrêtent et disparaissent sous 24 heures. C\'est définitif.' : 'L\'ancien code ne fonctionnera plus.'}</p>${mdp('Ton mot de passe', 'current-password')}${err}<button class="go">${s ? 'Supprimer définitivement' : 'Créer le code'}</button><button type="button" class="txt" data-a="fermer">Annuler</button></form>`)
+    feuille(`<form data-f="${a}"><h2>${s ? 'Supprimer ton compte ?' : 'Nouveau code de secours'}</h2><p>${s ? 'Ton surnom et tout ce que tu as écrit seront effacés, sauf les copies jointes à un signalement. Tes conversations s\'arrêtent et disparaissent sous 48 heures. C\'est définitif.' : 'L\'ancien code ne fonctionnera plus.'}</p>${mdp('Ton mot de passe', 'current-password')}${err}<button class="go">${s ? 'Supprimer définitivement' : 'Créer le code'}</button><button type="button" class="txt" data-a="fermer">Annuler</button></form>`)
   },
   fermer() { $('#dlg').close() },
 }
 const F = {
   async inscription() {
     const s = $('#nick').value.trim(), p = $('#pw').value
-    const r = await compte('inscription', { surnom: s, mot_de_passe: p, majeur: $('#age').checked })
+    const r = await rpc('inscription', { surnom: s, mot_de_passe: p, majeur: $('#age').checked })
     code = r.code; dessiner() // le code d'abord : il ne doit jamais se perdre
-    await entrer(s, p).catch(() => toast('Compte créé. Note ton code, puis connecte-toi.'))
+    await charger().catch(() => toast('Compte créé. Note ton code, puis connecte-toi.'))
   },
-  async connexion() { await entrer($('#nick').value.trim(), $('#pw').value); aller('mur') },
+  async connexion() { await rpc('connexion', { surnom: $('#nick').value, mot_de_passe: $('#pw').value }); await charger(); aller('mur') },
   async recuperation() {
     const s = $('#nick').value.trim(), p = $('#pw').value
-    const r = await compte('recuperation', { surnom: s, code: $('#cs').value, mot_de_passe: p })
+    const r = await rpc('recuperation', { surnom: s, code: $('#cs').value, mot_de_passe: p })
     code = r.code; dessiner()
-    await entrer(s, p).catch(() => toast('Mot de passe changé. Note ton code, puis connecte-toi.'))
+    await charger().catch(() => toast('Mot de passe changé. Note ton code, puis connecte-toi.'))
   },
   async publier() { const t = $('#d-pensee').value, id = await rpc('publier', { p_sujet: sujetEcrit || moi.sujets[0], p_texte: t }), p = await rpc('lire_pensee', { p_id: id }).catch(() => null); brouillon.pensee = ''; liste = null; aller('mur'); toast(p?.texte.includes('*****') && !t.includes('*****') ? 'Pensée publiée. Une information personnelle a été masquée.' : 'Pensée publiée.') },
   async repondre() { await rpc('repondre', { p_pensee: fil.id, p_texte: $('#d-reponse').value }); brouillon.reponse = $('#d-reponse').value = ''; await ouvrir(); $('.scr').scrollTop = 1e9 },
@@ -260,8 +235,8 @@ const F = {
     if (etat !== 'ok') toast({ masque: 'Information personnelle masquée. L\'autre ne voit que des étoiles.', dernier: 'Dernier avertissement : au prochain essai, la conversation sera fermée.', fermee: 'Conversation fermée : trop d\'essais de partage d\'informations personnelles.' }[etat])
   },
   async signaler(f) { const id = f.dataset.id; await rpc('signaler', { p_id: id, p_motif: new FormData(f).get('motif') }); A.fermer(); toast('Signalement envoyé. Merci.'); if (page() !== 'conv') await retirer(id) },
-  async nouveau_code() { const r = await compte('nouveau_code', { mot_de_passe: $('#dlg #pw').value }); A.fermer(); code = r.code; dessiner() },
-  async suppression() { await compte('suppression', { mot_de_passe: $('#dlg #pw').value }); A.fermer(); await A.sortir(); toast('Compte supprimé.') },
+  async nouveau_code() { const r = await rpc('nouveau_code', { mot_de_passe: $('#dlg #pw').value }); A.fermer(); code = r.code; dessiner() },
+  async suppression() { await rpc('suppression', { mot_de_passe: $('#dlg #pw').value }); A.fermer(); vider(); moi = null; aller('accueil'); toast('Compte supprimé.') },
 }
 // Un seul envoi à la fois ; l'erreur s'affiche près du bouton.
 async function lancer(fn, zone, bouton) {
@@ -274,12 +249,19 @@ document.addEventListener('submit', e => { e.preventDefault(); const b = e.targe
 document.addEventListener('input', e => { if (e.target.id.startsWith('d-')) brouillon[e.target.id.slice(2)] = e.target.value })
 document.addEventListener('mousedown', e => { if (e.target.closest('.bar .go')) e.preventDefault() }) // garde le clavier ouvert
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target.id === 'd-message' && matchMedia('(hover:hover)').matches) { e.preventDefault(); e.target.form.requestSubmit() } })
-// Secours si le temps réel est coupé, et reprise au retour dans l'application.
-const relire = () => { if (!moi || document.hidden) return; const p = page(); if (p === 'conv' && conv) majConv().catch(() => {}); else if (p === 'conversations') lancer(ouvrir, $('#view')) }
-setInterval(tic, 500); setInterval(relire, 1e4); document.addEventListener('visibilitychange', relire)
+// Relecture régulière : toutes les 3 secondes dans une conversation animée, 6 si elle est calme,
+// 15 dans la liste, 30 ailleurs. Rien si l'application est cachée, pour ménager la base gratuite.
+async function relire(force) {
+  if (!moi || moi.suspendu || document.hidden) return
+  const p = page(), delai = p === 'conv' ? (Date.now() - bouge < 6e4 ? 3e3 : 6e3) : p === 'conversations' ? 15e3 : 3e4
+  if (force !== true && Date.now() - reluLe < delai) return
+  reluLe = Date.now()
+  try { if (p === 'conv' && conv) await majConv(); else if (p === 'conversations') { await ouvrir() } else if (!cherche) await voirNouveaux() } catch {}
+}
+setInterval(tic, 500); setInterval(relire, 1e3); document.addEventListener('visibilitychange', () => relire(true))
 setInterval(() => { if (cherche && !document.hidden) lancer(chercher, $('#view')) }, 4e3)
 document.addEventListener('scroll', e => { if (page() === 'mur' && liste && e.target.className === 'scr') murY = e.target.scrollTop }, true)
 addEventListener('hashchange', () => { if ($('#dlg').open) $('#dlg').close(); route() })
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {})
-if (sb) charger().catch(x => toast(x.message)).finally(route); else dessiner()
+charger().catch(x => toast(x.message)).finally(route)
 }

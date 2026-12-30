@@ -46,14 +46,12 @@ alter table public.pensees enable row level security;
 alter table public.reponses enable row level security;
 alter table public.masques enable row level security;
 alter table public.signalements enable row level security;
-revoke all on public.pensees, public.reponses, public.masques, public.signalements from anon, authenticated;
-grant all on public.pensees, public.reponses, public.masques, public.signalements to service_role;
 
 -- Outils internes
 create function public.membre() returns uuid language plpgsql stable security definer set search_path = '' as $$
 declare v uuid;
 begin
-  select id into v from public.profils where id = (select auth.uid());
+  select id into v from public.profils where id = public.uid();
   if v is null then raise exception 'Reconnecte-toi.'; end if;
   return v;
 end $$;
@@ -166,6 +164,6 @@ begin
 end $$;
 
 revoke execute on function public.membre, public.freiner, public.nettoyer, public.publier, public.repondre, public.supprimer,
-  public.masquer, public.signaler, public.mur, public.lire_pensee from public, anon, authenticated;
+  public.masquer, public.signaler, public.mur, public.lire_pensee from public;
 grant execute on function public.publier, public.repondre, public.supprimer, public.masquer, public.signaler,
-  public.mur, public.lire_pensee to authenticated;
+  public.mur, public.lire_pensee to appli;

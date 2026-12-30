@@ -43,21 +43,6 @@ alter table public.attente enable row level security;
 alter table public.conversations enable row level security;
 alter table public.messages enable row level security;
 alter table public.paires enable row level security;
-revoke all on public.attente, public.conversations, public.messages, public.paires from anon, authenticated;
-grant all on public.attente, public.conversations, public.messages, public.paires to service_role;
-
--- Temps réel : chacun écoute seulement son propre canal, et personne ne peut y écrire.
--- Le signal ne contient aucun texte ; l'application relit ensuite par les fonctions.
-create policy "écouter son propre canal" on realtime.messages for select to authenticated
-  using (realtime.messages.extension = 'broadcast' and (select realtime.topic()) = 'moi:' || (select auth.uid())::text);
-
-create function public.prevenir(p_membre uuid, p_conversation uuid) returns void
-language plpgsql security definer set search_path = '' as $$
-begin
-  if p_membre is not null then
-    perform realtime.send(jsonb_build_object('c', p_conversation), 'maj', 'moi:' || p_membre::text, true);
-  end if;
-end $$;
 
 create function public.duree(p_etape int) returns interval language sql immutable set search_path = '' as
 $$ select case p_etape when 0 then interval '5 minutes' when 1 then interval '1 hour' when 2 then interval '24 hours' end $$;
@@ -115,7 +100,6 @@ begin
   delete from public.attente where membre in (m, autre);
   insert into public.paires values (least(autre, m), greatest(autre, m));
   insert into public.conversations (a, b, fin) values (autre, m, now() + public.duree(0)) returning id into v;
-  perform public.prevenir(autre, v);
   return v;
 end $$;
 
@@ -130,10 +114,9 @@ begin
   perform public.freiner(m, 'message_min', 20, 60, 'Doucement. Attends un instant avant d''écrire encore.');
   perform public.freiner(m, 'message_jour', 2000, 86400, 'Tu as beaucoup écrit aujourd''hui. Reviens demain.');
   insert into public.messages (conversation, de_a, texte) values (p_id, c.a = m, t);
-  perform public.prevenir(case when c.a = m then c.b else c.a end, p_id);
 end $$;
 
--- L'autre n'est prévenu que si les deux ont dit oui : un refus ou un silence ne se voit pas.
+-- Tant que les deux n'ont pas dit oui, un refus ou un silence ne se voit pas.
 create function public.decider(p_id uuid, p_oui boolean) returns void
 language plpgsql security definer set search_path = '' as $$
 declare m uuid := public.membre(); c public.conversations := public.en_cours(p_id, m);
@@ -143,7 +126,6 @@ begin
   if c.a = m then c.accord_a := coalesce(p_oui, false); else c.accord_b := coalesce(p_oui, false); end if;
   if c.accord_a and c.accord_b then
     update public.conversations set etape = c.etape + 1, fin = clock_timestamp() + public.duree(c.etape + 1), accord_a = null, accord_b = null where id = p_id;
-    perform public.prevenir(c.a, p_id); perform public.prevenir(c.b, p_id);
   else
     update public.conversations set accord_a = c.accord_a, accord_b = c.accord_b where id = p_id;
   end if;
@@ -154,7 +136,6 @@ language plpgsql security definer set search_path = '' as $$
 declare m uuid := public.membre(); c public.conversations := public.en_cours(p_id, m);
 begin
   update public.conversations set finie_le = clock_timestamp() where id = p_id;
-  perform public.prevenir(case when c.a = m then c.b else c.a end, p_id);
 end $$;
 
 -- Null si la conversation est finie, inconnue, ou à d'autres.
@@ -165,8 +146,12 @@ begin
   select * into c from public.conversations
     where id = p_id and m in (a, b) and finie_le is null and (fin is null or fin > now());
   if c.id is null then return null; end if;
-  if c.a = m then update public.conversations set lu_a = clock_timestamp() where id = p_id;
-  else update public.conversations set lu_b = clock_timestamp() where id = p_id; end if;
+  -- N'écrit que s'il y a du nouveau : l'application relit souvent.
+  if exists (select 1 from public.messages where conversation = p_id and de_a <> (c.a = m)
+    and cree_le > coalesce(case when c.a = m then c.lu_a else c.lu_b end, '-infinity')) then
+    if c.a = m then update public.conversations set lu_a = clock_timestamp() where id = p_id;
+    else update public.conversations set lu_b = clock_timestamp() where id = p_id; end if;
+  end if;
   return jsonb_build_object('id', c.id, 'etape', c.etape, 'fin', c.fin, 'maintenant', clock_timestamp(),
     'surnom', (select surnom from public.profils where id = case when c.a = m then c.b else c.a end),
     'mon_accord', case when c.a = m then c.accord_a else c.accord_b end,
@@ -192,16 +177,13 @@ end $$;
 -- Un compte supprimé met fin à ses conversations.
 create function public.avant_suppression() returns trigger
 language plpgsql security definer set search_path = '' as $$
-declare c record;
 begin
-  for c in update public.conversations set finie_le = now()
-    where old.id in (a, b) and finie_le is null returning id, a, b
-  loop perform public.prevenir(case when c.a = old.id then c.b else c.a end, c.id); end loop;
+  update public.conversations set finie_le = now() where old.id in (a, b) and finie_le is null;
   return old;
 end $$;
 create trigger avant_suppression before delete on public.profils for each row execute function public.avant_suppression();
 
--- Chaque minute : ferme ce qui est arrivé à terme, efface ce qui est fini depuis 24 heures.
+-- Appelée régulièrement par le serveur : ferme ce qui est arrivé à terme, efface ce qui est fini depuis 24 heures.
 create function public.menage() returns void
 language plpgsql security definer set search_path = '' as $$
 begin
@@ -209,12 +191,9 @@ begin
   delete from public.conversations where finie_le < now() - interval '24 hours';
   delete from public.attente where vu_le < now() - interval '1 minute';
 end $$;
-create extension if not exists pg_cron;
-select cron.schedule('menage', '* * * * *', 'select public.menage()');
 
-revoke execute on function public.prevenir, public.duree, public.avant_fin, public.nettoyer(text), public.nettoyer(text, int), public.en_cours,
+revoke execute on function public.duree, public.avant_fin, public.nettoyer(text), public.nettoyer(text, int), public.en_cours,
   public.chercher, public.arreter_recherche, public.ecrire, public.decider, public.quitter, public.lire_conversation,
-  public.mes_conversations, public.avant_suppression, public.menage from public, anon, authenticated;
+  public.mes_conversations, public.avant_suppression, public.menage from public;
 grant execute on function public.chercher, public.arreter_recherche, public.ecrire, public.decider, public.quitter,
-  public.lire_conversation, public.mes_conversations to authenticated;
-grant execute on function public.menage to service_role;
+  public.lire_conversation, public.mes_conversations to appli;

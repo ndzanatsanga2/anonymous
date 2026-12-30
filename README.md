@@ -2,39 +2,35 @@
 
 Réseau social anonyme entre utilisateurs, sans aucun chiffre visible. Application web installable, en français, pour adultes.
 
-- `public/` : l'application. `config.js` contient l'adresse et la clé **publique** du projet Supabase, rien d'autre.
-- `supabase/` : tables, règles d'accès et fonction serveur `compte`.
-- `tests/acces.mjs` : tests des règles d'accès avec plusieurs comptes, sur la base locale seulement.
+- `public/` : l'application, sans framework.
+- `api/index.js` : le serveur (fonction Vercel). Comptes, sessions, et appel des seules fonctions SQL prévues.
+- `db/` : tables et règles (PostgreSQL, hébergé par Neon). `migrer.mjs` installe les nouveaux fichiers à chaque mise en ligne.
+- `tests/` : serveur local et tests d'accès avec plusieurs comptes.
 
-## Étapes
+Aucune clé n'est dans le code. Vercel fournit `DATABASE_URL`, ajoutée en reliant la base Neon au projet.
 
-1. Comptes : fait
-2. Mur des pensées : fait
-3. Conversation aléatoire : fait
-4. Protection et modération : fait
+Le minuteur, le filtre, les accords et les droits sont dans `db/`. Le serveur prend un rôle (`appli`) qui ne peut lire aucune table.
 
-## Mise en ligne
+## Tester en local
 
-Sur un projet Supabase neuf, jamais sur celui d'une autre application :
+Avec une base PostgreSQL locale vide, 16 ou plus, et `DATABASE_URL` qui la vise :
 
 ```bash
-npx supabase link --project-ref REFERENCE_DU_PROJET
+npm install && npm run migrer && npm run local
 ```
+
+Puis, dans un autre terminal :
 
 ```bash
-npx supabase db push
+npm test
 ```
 
-```bash
-npx supabase functions deploy compte
-```
+## Modération
 
-Dans Supabase, **désactiver les inscriptions publiques** (Authentication > Sign In / Providers) et garder la connexion par e-mail active : elle sert avec des adresses techniques fictives.
-
-Pour nommer une personne à la modération, dans l'éditeur SQL de Supabase :
+Pour nommer une personne, dans l'éditeur SQL de Neon :
 
 ```sql
 update public.profils set role = 'moderateur' where surnom = 'SON_SURNOM';
 ```
 
-`supabase.js` est la version 2.121.0 de `@supabase/supabase-js`, copiée telle quelle. Les polices Figtree et Gabarito sont sous licence SIL OFL 1.1.
+Les polices Figtree et Gabarito sont sous licence SIL OFL 1.1.
