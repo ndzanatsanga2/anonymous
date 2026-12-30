@@ -49,7 +49,7 @@ const TABLES = (await sql("select relname, relrowsecurity from pg_class where re
 for (const { relname: t, relrowsecurity: rls } of TABLES) { ok(`table ${t} : lecture et écriture directes refusées`, await direct(`select * from public.${t}`) && await direct(`delete from public.${t}`)); if (t !== 'migrations') ok(`table ${t} : RLS active`, rls) }
 const OUVERTES = 'a_traiter,accepter_conditions,arreter_recherche,avertissement_lu,bloquer,chercher,choisir_sujets,conversations_finies,debloquer,decider,ecrire,lever_suspension,lire_conversation,lire_pensee,masquer,mes_blocages,mes_conversations,moi,mur,publier,quitter,repondre,signaler,supprimer,suspendus,traiter'
 r = (await sql("select distinct proname from pg_proc where pronamespace = 'public'::regnamespace and has_function_privilege('appli', oid, 'execute') order by 1")).map(x => x.proname).join(); ok('seules les fonctions prévues sont ouvertes', r === OUVERTES, r)
-for (const g of ['limiter', 'creer_compte', 'menage', 'constructor', 'pg_sleep', 'a_prevenir', 'mur; drop table x']) { r = await rpc(g, {}, B); ok(`fonction ${g} inaccessible`, r.s === 404, r) }
+for (const g of ['limiter', 'creer_compte', 'menage', 'constructor', 'pg_sleep', 'a_prevenir', 'masquer_noms', 'genre_nom', 'reponse_directe', 'masquer_contacts', 'mur; drop table x']) { r = await rpc(g, {}, B); ok(`fonction ${g} inaccessible`, r.s === 404, r) }
 // Notifications
 const app = (h, x = {}) => ({ adresse: h, p256dh: 'B'.repeat(87), auth: 'a'.repeat(22), ...x }), F = 'https://fcm.googleapis.com/fcm/send/' + n
 r = await rpc('abonner', app(F)); ok('abonnement sans compte refusé', r.s === 401, r)
@@ -166,6 +166,13 @@ for (const t of ['appelle 655501234', '6 55 50 12 34', '6.55.50.12.34', '+237 65
   'insta : kiki', 'mon insta c\'est kiki', 'sur snap kiki_237', 'ajoute-moi sur Telegram kiki', 'i n s t a k i k i', 'k.i.k.i.2.3.7', '12 rue de la Joie', 'rue Joffre', 'quartier Bastos', 'BP 1234']) { r = await filtre(t); ok('masqué : ' + t, String(r).includes('*****') && !/kiki|234|Bastos|Joffre|exemple/i.test(r), r) }
 for (const t of ['ça coûte 10 000 000 FCFA', 'entre 2024 et 2025', '2024-2025', 'le 30/12/2026', 'je vis à Douala', 'TikTok est nul', 'il y a un an', 'j\'ai 25 ans', 'on a gagné 3-2, puis 4-1', 'un, deux, trois, partez', 'dans la rue des gens dansent', 'Facebook a changé nos vies', 'attends… c\'est ½', 'à 20h30 ou 21h15', '100 % d\'accord']) { r = await filtre(t); ok('laissé : ' + t, r === t, r) }
 
+// Noms et adresses : « strict » compte comme un essai, le reste est seulement masqué.
+const noms = async t => (await sql('select masquer_infos($1) as i, masquer_noms(masquer_infos($1)) as n', t))[0]
+for (const t of ['je m\'appelle Zorglub', 'jmappelle zorglub', 'mon nom est Zorglub', 'mon prénom c\'est zorglub', 'j\'habite derrière la pharmacie Zorglub', 'mon adresse c\'est zorglub, porte 2', 'mon quartier c\'est Zorglub', 'Carrefour Zorglub']) { r = await noms(t); ok('strict : ' + t, r.i.includes('*****') && !/zorglub/i.test(r.n), r) }
+for (const t of ['Kevin', 'moi c\'est Zorglub', 'c\'est kevin et toi ?', 'mon voisin Kévin Zorglub', 'P a u l', 'Moi c\'est Pierre', 'Mbarga', 'je suis à Akwa', 'Biyem-Assi']) { r = await noms(t); ok('nom masqué : ' + t, r.i === t && r.n.includes('*****') && !/zorglub|kevin|kévin|pierre|mbarga|akwa|assi/i.test(r.n), r) }
+for (const t of ['je ne donne jamais mon nom', 'mon nom c\'est secret', 'mon adresse est privée', 'moi c\'est le foot', 'une rose, une pierre et un jean', 'une soirée parfaite en janvier, au max', 'je te félicite', 'la Saint-Valentin', 'Jean 3 verset 16', 'le prophète Mohamed', 'Biya a parlé', 'j\'habite à Douala', 'je reste derrière toi', 'maman m\'appelle toujours', 'Bonjour, ça va ?']) { r = await noms(t); ok('laissé : ' + t, r.n === t, r) }
+for (const s of ['Paul', 'kevin237', 'Vent_paul', 'PaulDuVent', 'Rose_12', 'Mbarga']) { r = await compte('inscription', { surnom: s, mot_de_passe: P, majeur: true }, { ip: ip(9) }); ok('surnom refusé : ' + s, r.s === 400 && /vrai nom/.test(JSON.stringify(r)), r) }
+
 // Protection : D, E et la modératrice M
 const nouv = {}; for (const [x, i] of [['D', 5], ['E', 6], ['M', 7]]) { await compte('inscription', { surnom: x + n, mot_de_passe: P, majeur: true }, { ip: ip(i) }); const j = await entrer(x + n, P); nouv[x] = { j: j.jeton, id: await idDe(x) } }
 const D = nouv.D.j, E = nouv.E.j, M = nouv.M.j
@@ -184,6 +191,13 @@ r = await rpc('ecrire', { p_id: q, p_texte: 'kiki@gmail.com' }, D); ok('3e essai
 r = (await rpc('conversations_finies', {}, E)).d; ok('E peut encore la signaler', r.some(x => x.id === q), r)
 r = await rpc('signaler', { p_id: q, p_motif: 'contacts' }, C); ok('C ne signale pas une conversation des autres', r.s >= 400, r)
 r = await rpc('signaler', { p_id: q, p_motif: 'contacts' }, E); ok('E signale la conversation terminée', r.s < 300, r)
+
+{ const [G, H] = await Promise.all([['G', 10], ['H', 11]].map(async ([x, i]) => { await compte('inscription', { surnom: x + n, mot_de_passe: P, majeur: true }, { ip: ip(i) }); return (await entrer(x + n, P)).jeton }))
+  const a = (await reunir(G, H)), dire = async (t, j) => (await rpc('ecrire', { p_id: a, p_texte: t }, j)).d
+  await dire('tu t\'appelles comment ?', G); r = await dire('zorglub', H); ok('réponse à « tu t\'appelles comment ? » masquée', r === 'nom' && await dernier(G, a) === '*****', r)
+  for (let i = 0; i < 3; i++) r = await dire('mon ami Kevin est là', H); ok('citer un nom ne ferme pas la conversation', r === 'nom' && await dernier(G, a) === 'mon ami ***** est là', r)
+  r = [await dire('je m\'appelle', H), await dire('Zorglub', H)]; ok('nom coupé en deux messages', r[1] !== 'ok' && await dernier(G, a) === '*****', r)
+  await dire('je m\'appelle zorglub', G); await dire('mon nom est zorglub', G); r = await dire('mon prénom c\'est zorglub', G); ok('trois présentations : conversation fermée', r === 'fermee', r) }
 
 const pd = (await rpc('publier', { p_sujet: 'sport', p_texte: 'Écris-moi à kiki@gmail.com' }, D)).d; ok('filtre sur le mur', (await voit(E, pd, 'tout')).texte === 'Écris-moi à *****')
 await rpc('repondre', { p_pensee: pd, p_texte: '6 55 50 12 34' }, E); ok('filtre sur les réponses', (await rpc('lire_pensee', { p_id: pd }, D)).d.reponses[0].texte === '*****')
