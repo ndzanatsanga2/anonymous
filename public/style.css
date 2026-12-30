@@ -63,3 +63,5 @@ nav [aria-current]{color:var(--ink)}nav [aria-current] svg{stroke:var(--coral)}
 #accord{background:#ffd23f;color:#1b1738;padding:14px 18px;display:grid;gap:10px}#accord:empty{display:none}#accord div{display:flex;gap:8px}#accord button{flex:1;background:#1b1738;color:#fff}#accord .n{background:#fff;color:#1b1738}
 .dossier{padding:16px 18px;display:grid;gap:10px;border-bottom:1px solid var(--line)}
 .copie{background:var(--fill);border-radius:12px;padding:12px;overflow-wrap:anywhere;white-space:pre-line}
+.texte{overflow:auto;background:var(--bg)}.texte article{max-width:640px;margin:auto;padding:24px 18px 64px;display:grid;gap:14px}.texte h2{margin-top:14px}.texte ul{margin:0;padding-left:22px;display:grid;gap:6px}
+a{color:var(--link)}mark{background:#ffd23f;color:#1b1738}.liens{text-align:center}
