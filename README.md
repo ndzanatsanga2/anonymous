@@ -9,7 +9,7 @@ Réseau social anonyme entre utilisateurs, sans aucun chiffre visible. Applicati
 ## Étapes
 
 1. Comptes : fait
-2. Mur des pensées
+2. Mur des pensées : fait
 3. Conversation aléatoire
 4. Protection et modération
 

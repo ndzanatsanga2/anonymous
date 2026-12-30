@@ -59,11 +59,50 @@ for (let i = 0; i < 10; i++) r = await compte('recuperation', { surnom: 'B' + n,
 ok('10 codes faux : encore un refus simple', r.s === 403, r)
 r = await compte('recuperation', { surnom: 'B' + n, code: b.d.code, mot_de_passe: P }, { ip: ip(4) }); ok('11e essai bloqué', r.s === 429, r)
 
+// Mur. A2, B et C sont trois comptes différents.
+const rpc = (f, corps, jeton) => req('/rest/v1/rpc/' + f, { corps, jeton })
+const C = (await entrer('C' + n, P)).d.access_token
+for (const t of ['pensees', 'reponses', 'masques', 'signalements']) for (const [q, j] of [['visiteur'], ['B', B]]) {
+  r = await req(`/rest/v1/${t}?select=*`, { method: 'GET', jeton: j }); ok(`table ${t} fermée : ${q}`, r.s >= 400, r)
+}
+r = await req('/rest/v1/pensees', { corps: { auteur: ida, sujet: 'sport', texte: 'faux' }, jeton: B }); ok('B ne peut pas écrire au nom de A', r.s >= 400, r)
+for (const [f, c] of [['membre', {}], ['nettoyer', { p_texte: 'x' }], ['freiner', { p_membre: ida, p_action: 'pensee', p_max: 0, p_secondes: 86400, p_message: 'x' }]]) { r = await rpc(f, c, B); ok(`fonction interne ${f} fermée`, r.s >= 400, r) }
+r = await rpc('publier', { p_sujet: 'sport', p_texte: ' <b>Pensée</b>\u200b de B ' + n }, B); const pb = r.d; ok('B publie', r.s === 200, r)
+r = await rpc('mur', {}); ok('mur fermé aux visiteurs', r.s >= 400, r)
+r = await rpc('publier', { p_sujet: 'sport', p_texte: 'x' }); ok('publication fermée aux visiteurs', r.s >= 400, r)
+for (const [s, t] of [['sport', '  \u200b '], ['sport', 'x'.repeat(281)], ['inconnu', 'texte']]) { r = await rpc('publier', { p_sujet: s, p_texte: t }, B); ok(`publication refusée : ${s}, ${t.length} caractères`, r.s >= 400, r) }
+await rpc('choisir_sujets', { p_sujets: ['sport'] }, A2); await rpc('choisir_sujets', { p_sujets: ['musique'] }, C)
+const voit = async (j, id, s = null) => (await rpc('mur', { p_sujet: s }, j)).d.find(t => t.id === id)
+r = await voit(A2, pb); ok('A lit la pensée, texte nettoyé', r?.texte === '<b>Pensée</b> de B ' + n && r.a_moi === false, r)
+ok('ni compteur ni identifiant de compte dans le mur', Object.keys(r).sort().join() === 'a_moi,cree_le,id,sujet,surnom,texte' && !JSON.stringify(r).includes(jb.d.user.id), r)
+ok('C (musique) ne la voit pas dans ses sujets', !await voit(C, pb)); ok('C la voit dans « tout »', await voit(C, pb, 'tout')); ok('B voit la sienne comme à lui', (await voit(B, pb))?.a_moi)
+r = await rpc('repondre', { p_pensee: pb, p_texte: 'Réponse de A' }, A2); ok('A répond', r.s < 300, r)
+await rpc('repondre', { p_pensee: pb, p_texte: 'Réponse de C' }, C)
+const fil = async j => (await rpc('lire_pensee', { p_id: pb }, j)).d
+let f = await fil(B); ok('B lit les deux réponses dans l\'ordre', f.reponses.map(x => x.texte).join() === 'Réponse de A,Réponse de C', f)
+ok('ni compteur ni identifiant dans la pensée', Object.keys(f).sort().join() === 'a_moi,cree_le,id,reponses,sujet,surnom,texte' && Object.keys(f.reponses[0]).sort().join() === 'a_moi,id,surnom,texte', f)
+const [rA, rC] = f.reponses.map(x => x.id)
+r = await rpc('supprimer', { p_id: pb }, C); ok('C ne supprime pas la pensée de B', r.s >= 400, r)
+r = await rpc('supprimer', { p_id: rA }, C); ok('C ne supprime pas la réponse de A', r.s >= 400, r)
+await rpc('masquer', { p_id: rC }, B); ok('B masque la réponse de C, pour lui seul', (await fil(B)).reponses.length === 1 && (await fil(A2)).reponses.length === 2)
+await rpc('masquer', { p_id: rC, p_actif: false }, B); ok('B annule le masquage', (await fil(B)).reponses.length === 2)
+r = await rpc('signaler', { p_id: pb, p_motif: 'insultes' }, B); ok('B ne signale pas son propre texte', r.s >= 400, r)
+r = await rpc('signaler', { p_id: pb, p_motif: 'autre' }, C); ok('motif inconnu refusé', r.s >= 400, r)
+await rpc('signaler', { p_id: pb, p_motif: 'insultes' }, C); r = await rpc('signaler', { p_id: pb, p_motif: 'danger' }, C); ok('C signale deux fois sans erreur', r.s < 300, r)
+r = await req('/rest/v1/signalements?select=copie,motif&cible=eq.' + pb, { method: 'GET', cle: SEC }); ok('un seul signalement, avec copie', r.d.length === 1 && r.d[0].copie.includes(n), r)
+ok('texte signalé masqué pour C seulement', !await voit(C, pb, 'tout') && await fil(C) === null && await voit(A2, pb))
+r = await rpc('supprimer', { p_id: rA }, A2); ok('A supprime sa réponse', r.s < 300 && (await fil(B)).reponses.length === 1, r)
+await rpc('publier', { p_sujet: 'sport', p_texte: 'deux' }, B); await rpc('publier', { p_sujet: 'sport', p_texte: 'trois' }, B)
+r = await rpc('publier', { p_sujet: 'sport', p_texte: 'quatre' }, B); ok('4e pensée du jour refusée', r.s >= 400 && /demain/.test(r.d.message), r)
+r = await Promise.all(Array.from({ length: 12 }, () => rpc('repondre', { p_pensee: pb, p_texte: 'rafale' }, A2))); ok('rafale de réponses freinée', r.filter(x => x.s < 300).length <= 10 && r.some(x => /Doucement/.test(x.d?.message)), r.map(x => x.s))
+
 // Suppression
 r = await compte('suppression', { mot_de_passe: P }, {}); ok('suppression refusée à un visiteur', r.s === 401, r)
 r = await compte('suppression', { mot_de_passe: 'mauvais-mot' }, { jeton: B }); ok('suppression refusée sans bon mot de passe', r.s === 403, r)
 r = await compte('suppression', { mot_de_passe: P }, { jeton: B }); ok('B supprime son compte', r.d.ok, r)
 r = await entrer('B' + n, P); ok('B ne peut plus se connecter', r.s === 400, r)
 r = await req('/rest/v1/profils?select=surnom&surnom=eq.B' + n, { method: 'GET', cle: SEC }); ok('profil de B effacé', r.d.length === 0, r)
+ok('pensées et réponses de B effacées', !await voit(A2, pb, 'tout') && await fil(A2) === null)
+r = await req('/rest/v1/signalements?select=vise,copie&cible=eq.' + pb, { method: 'GET', cle: SEC }); ok('le signalement garde sa copie', r.d.length === 1 && r.d[0].vise === null, r)
 r = await req('/rest/v1/profils?select=surnom', { method: 'GET', jeton: A2 }); ok('A toujours présent', r.d.length === 1, r)
 console.log(ko ? `\n${ko} échec(s)` : '\nTout est conforme.'); process.exit(ko ? 1 : 0)
