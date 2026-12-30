@@ -40,10 +40,14 @@ ok('A et B se connectent', A && B, ja)
 r = await entrer('B' + n, 'mauvais-mot'); ok('mauvais mot de passe refusé', r.s === 403 && !r.jeton, r)
 r = await entrer('Inconnu' + n, P); ok('surnom inconnu : même réponse', r.s === 403 && r.d.message === 'Surnom ou mot de passe incorrect.', r)
 r = await rpc('moi', {}, B); ok('B lit son profil, sans identifiant', r.d.surnom === 'B' + n && !JSON.stringify(r.d).includes(idb), r)
+ok('nouveau compte : conditions déjà acceptées', r.d.a_accepter === false, r)
+await sql('update profils set conditions_le = null where id = $1', idb); r = await rpc('moi', {}, B); ok('ancien compte : doit accepter', r.d.a_accepter === true, r)
+await rpc('accepter_conditions', {}, A); r = await rpc('moi', {}, B); ok('A n\'accepte pas à la place de B', r.d.a_accepter === true, r)
+await rpc('accepter_conditions', {}, B); r = await rpc('moi', {}, B); ok('B accepte', r.d.a_accepter === false, r)
 for (const j of [undefined, '__Host-session=faux', '__Host-session=' + idb]) { r = await rpc('moi', {}, j); ok('session absente ou fausse refusée', r.s === 401, r) }
 const TABLES = (await sql("select relname, relrowsecurity from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r'"))
 for (const { relname: t, relrowsecurity: rls } of TABLES) { ok(`table ${t} : lecture et écriture directes refusées`, await direct(`select * from public.${t}`) && await direct(`delete from public.${t}`)); if (t !== 'migrations') ok(`table ${t} : RLS active`, rls) }
-const OUVERTES = 'a_traiter,arreter_recherche,avertissement_lu,bloquer,chercher,choisir_sujets,conversations_finies,debloquer,decider,ecrire,lever_suspension,lire_conversation,lire_pensee,masquer,mes_blocages,mes_conversations,moi,mur,publier,quitter,repondre,signaler,supprimer,suspendus,traiter'
+const OUVERTES = 'a_traiter,accepter_conditions,arreter_recherche,avertissement_lu,bloquer,chercher,choisir_sujets,conversations_finies,debloquer,decider,ecrire,lever_suspension,lire_conversation,lire_pensee,masquer,mes_blocages,mes_conversations,moi,mur,publier,quitter,repondre,signaler,supprimer,suspendus,traiter'
 r = (await sql("select distinct proname from pg_proc where pronamespace = 'public'::regnamespace and has_function_privilege('appli', oid, 'execute') order by 1")).map(x => x.proname).join(); ok('seules les fonctions prévues sont ouvertes', r === OUVERTES, r)
 for (const g of ['limiter', 'creer_compte', 'menage', 'constructor', 'pg_sleep', 'mur; drop table x']) { r = await rpc(g, {}, B); ok(`fonction ${g} inaccessible`, r.s === 404, r) }
 r = await rpc('mur', { 'p_sujet) x; --': 'tout', p_sujet: "'; drop table pensees; --" }, B); ok('injection sans effet', r.s === 200 && r.d.length === 0, r)

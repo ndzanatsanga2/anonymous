@@ -8,7 +8,7 @@ base.on('error', e => console.error('base', e.code)) // connexion inactive ferm�
 // Fonctions SQL que l'application peut appeler. Chacune vérifie elle-même le compte et les droits.
 const LIGNES = ['mur', 'mes_conversations', 'conversations_finies', 'mes_blocages', 'a_traiter', 'suspendus']
 const VALEUR = ['moi', 'choisir_sujets', 'publier', 'repondre', 'supprimer', 'masquer', 'signaler', 'lire_pensee', 'chercher', 'arreter_recherche',
-  'ecrire', 'decider', 'quitter', 'lire_conversation', 'bloquer', 'debloquer', 'traiter', 'lever_suspension', 'avertissement_lu']
+  'ecrire', 'decider', 'quitter', 'lire_conversation', 'bloquer', 'debloquer', 'traiter', 'lever_suspension', 'avertissement_lu', 'accepter_conditions']
 const COOKIE = '__Host-session', JOUR = 86400
 
 class Refus extends Error { constructor(m, statut = 400) { super(m); this.statut = statut } }

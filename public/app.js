@@ -29,7 +29,7 @@ async function charger() {
   vider()
   try { moi = await rpc('moi') } catch (x) { if (x.statut !== 401) throw x; moi = null }
   choix = [...(moi?.sujets || [])]
-  if (!moi || moi.suspendu) return
+  if (!moi || moi.suspendu || moi.a_accepter) return
   voirNouveaux().catch(() => {})
   if (moi.a_avertir) feuille('<div class="in"><h2>Avertissement de la modération</h2><p>Un de tes textes a été retiré parce qu\'il ne respectait pas les règles : pas d\'insultes, pas de demande d\'argent, pas d\'informations personnelles. La prochaine fois, ton compte peut être suspendu.</p><button class="go" data-a="compris">J\'ai compris</button></div>')
 }
@@ -112,6 +112,7 @@ const onglets = p => `<nav aria-label="Principal">${[['mur', 'Mur', 'M4 5h16M4 1
 
 const V = {
   mur: () => `<header class="top"><h1>Le mur</h1><button class="ic" data-a="actualiser" aria-label="Actualiser"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7L20 8.500M20 4v4.500h-4.500"/></svg></button><button class="go" data-a="go:ecrire">Écrire</button></header><div class="chips file">${[['', 'Pour moi'], ['tout', 'Tout'], ...Object.entries(SUJETS)].map(([k, v]) => `<button class="chip" data-a="filtre:${k}" aria-pressed="${filtre === k}">${v}</button>`).join('')}</div><div class="scr">${err}${!liste ? '<p class="pad">Chargement…</p>' : liste.map(t => carte(t)).join('') || '<div class="pad"><h2>Rien ici pour le moment</h2><p>Écris la première pensée, ou regarde tous les sujets.</p></div>'}${liste && suite ? '<div class="pad"><button class="alt" data-a="plus">Voir plus</button></div>' : ''}</div>`,
+  conditions: () => `<div class="scr pad"><h1>Nos conditions</h1><p>Anonymous a maintenant des conditions d'utilisation et une politique de confidentialité. Lis-les, puis accepte les conditions pour continuer.</p>${LIENS}${err}<button class="go" data-a="accepter">J'ai 18 ans ou plus et j'accepte</button><button class="alt" data-a="sortir">Se déconnecter</button><button class="txt bad" data-a="verif:suppression">Supprimer mon compte</button></div>`,
   suspendu: () => `<div class="salon"><h1>Compte suspendu</h1><p>La modération a suspendu ce compte après un ou plusieurs signalements. Tu ne peux plus lire ni écrire.</p><button class="go" data-a="sortir">Se déconnecter</button><button class="txt" data-a="verif:suppression">Supprimer mon compte</button>${LIENS}</div>`,
   bloques: () => `${retour('Personnes bloquées', 'profil')}<div class="scr">${err}${!bloques ? '<p class="pad">Chargement…</p>' : bloques.map(b => `<div class="rang">${motif(b.surnom, 46)}<span><b>${esc(b.surnom)}</b></span><button class="alt" data-a="debloquer:${b.id}">Débloquer</button></div>`).join('') || '<p class="pad">Tu n\'as bloqué personne.</p>'}</div>`,
   moderation: () => `${retour('Modération', 'profil')}<div class="scr">${err}${!dossiers ? '<p class="pad">Chargement…</p>' : dossiers.map((d, i) => `<section class="dossier"><h3>${d.motifs.map(m => MOTIFS[m]).join(', ')}</h3><small>${{ pensee: 'Pensée', reponse: 'Réponse', conversation: 'Conversation' }[d.origine]} de ${esc(d.surnom || 'un compte supprimé')}, ${quand(d.cree_le)}.${d.plusieurs ? ' Signalé par plusieurs personnes.' : ''}${d.deja_averti ? ' Déjà averti.' : ''}</small><p class="copie">${esc(d.copie)}</p><div class="chips"><button class="chip" data-a="traiter:${i}:classer">Classer</button>${d.origine !== 'conversation' ? `<button class="chip" data-a="traiter:${i}:retirer">Retirer le texte</button>` : ''}${d.surnom ? `<button class="chip" data-a="traiter:${i}:avertir">Avertir</button><button class="chip bad" data-a="traiter:${i}:suspendre">Suspendre</button>` : ''}</div></section>`).join('') || '<p class="pad">Aucun signalement à traiter.</p>'}${exclus.length ? `<h3 class="t">Comptes suspendus</h3>${exclus.map(x => `<div class="rang"><span><b>${esc(x.surnom)}</b></span><button class="alt" data-a="lever:${esc(x.surnom)}">Rétablir</button></div>`).join('')}` : ''}</div>`,
@@ -132,7 +133,7 @@ const V = {
   connexion: () => `${retour('Se connecter')}<form class="scr pad" data-f="connexion">${surnom}${mdp('Mot de passe', 'current-password')}${err}<button class="go">Entrer</button><button type="button" class="txt" data-a="go:recuperation">Mot de passe oublié</button></form>`,
   recuperation: () => `${retour('Retrouver ton compte')}<form class="scr pad" data-f="recuperation">${surnom}<div><label for="cs">Code de secours</label><input id="cs" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX" required></div>${mdp('Nouveau mot de passe', 'new-password')}${err}<button class="go">Changer le mot de passe</button><small>Tes autres appareils seront déconnectés et tu recevras un nouveau code.</small></form>`,
   code: () => `<div class="scr pad"><h1>Note ce code maintenant</h1><p>Sans e-mail, c'est le seul moyen de retrouver ton compte si tu oublies ton mot de passe. Il ne sera plus affiché.</p><div class="code">${esc(code)}</div><button class="alt" data-a="copier">Copier le code</button><button class="go" data-a="note">Je l'ai noté</button></div>`,
-  sujets: () => `<div class="scr pad"><h1>De quoi veux-tu parler ?</h1><p>Choisis au moins un sujet. Tu pourras changer plus tard.</p>${puces()}${err}<button class="go" data-a="sujets" ${choix.length ? '' : 'disabled'}>Continuer</button></div>`,
+  sujets: () => `<div class="scr pad"><h1>De quoi veux-tu parler ?</h1><p>Choisis au moins un sujet. Tu pourras changer plus tard. « Politique » et « Croyances » peuvent révéler tes opinions : ils sont facultatifs.</p>${puces()}${err}<button class="go" data-a="sujets" ${choix.length ? '' : 'disabled'}>Continuer</button></div>`,
   profil: () => `<header class="top"><h1>Profil</h1></header><div class="scr pad"><div class="moi">${motif(moi.surnom, 84)}<div><h2>${esc(moi.surnom)}</h2><small>Ce motif est dessiné à partir de ton surnom.</small></div></div><h3>Mes sujets</h3>${puces()}${err}<button class="go" data-a="sujets" ${choix.length && [...choix].sort().join() !== [...moi.sujets].sort().join() ? '' : 'disabled'}>Enregistrer mes sujets</button><h3>Compte</h3><button class="alt" data-a="verif:nouveau_code">Créer un nouveau code de secours</button><button class="alt" data-a="go:bloques">Personnes bloquées</button>${moi.role === 'moderateur' ? '<button class="alt" data-a="go:moderation">Modération</button>' : ''}${boutonInstaller()}<button class="alt" data-a="sortir">Se déconnecter</button><button class="txt bad" data-a="verif:suppression">Supprimer mon compte</button>${LIENS}</div>`,
 }
 const PUBLIC = ['accueil', 'inscription', 'connexion', 'recuperation']
@@ -141,6 +142,7 @@ function page() { // la page demandée, corrigée selon l'état du compte
   if (code) return 'code'
   if (!moi) return PUBLIC.includes(p) ? p : 'accueil'
   if (moi.suspendu) return 'suspendu'
+  if (moi.a_accepter) return 'conditions'
   if (!moi.sujets.length) return 'sujets'
   const n = p.split('-')[0]
   return ['ecrire', 'pensee', 'salon', 'conversations', 'conv', 'profil', 'bloques'].includes(n) || n === 'moderation' && moi.role === 'moderateur' ? n : 'mur'
@@ -203,6 +205,7 @@ const A = {
   async debloquer(id) { await rpc('debloquer', { p_id: id }); liste = null; await ouvrir() },
   async traiter(i, d) { const x = dossiers[i]; await rpc('traiter', { p_cible: x.cible, p_surnom: x.surnom, p_decision: d }); liste = null; await ouvrir(); toast('Signalement traité.') },
   async lever(s) { await rpc('lever_suspension', { p_surnom: s }); await ouvrir(); toast('Compte rétabli.') },
+  async accepter() { await rpc('accepter_conditions'); await charger(); aller('mur') },
   async compris() { await rpc('avertissement_lu'); A.fermer() },
   async quitter() { await rpc('quitter', { p_id: conv.id }); A.fermer(); await majConv() },
   actualiser() { liste = null; return ouvrir() },
@@ -267,7 +270,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey
 // Relecture régulière : toutes les 3 secondes dans une conversation animée, 6 si elle est calme,
 // 15 dans la liste, 30 ailleurs. Rien si l'application est cachée, pour ménager la base gratuite.
 async function relire(force) {
-  if (!moi || moi.suspendu || document.hidden) return
+  if (!moi || moi.suspendu || moi.a_accepter || document.hidden) return
   const p = page(), delai = p === 'conv' ? (Date.now() - bouge < 6e4 ? 3e3 : 6e3) : p === 'conversations' ? 15e3 : 3e4
   if (force !== true && Date.now() - reluLe < delai) return
   reluLe = Date.now()
