@@ -143,6 +143,64 @@ r = await Promise.all([A2, C, A2, C, A2, C].map(j => rpc('chercher', {}, j))); c
 r = await Promise.all(Array.from({ length: 45 }, () => rpc('ecrire', { p_id: ks[0], p_texte: 'rafale' }, C))); ok('rafale de messages freinée', r.filter(x => x.s < 300).length <= 40 && r.some(x => /Doucement/.test(x.d?.message)), r.map(x => x.s).join())
 await rpc('quitter', { p_id: ks[0] }, A2); ok('A quitte : disparue pour les deux', await lire(A2, ks[0]) === null && await lire(C, ks[0]) === null)
 
+// Filtre
+const filtre = async t => (await sec('rpc/masquer_infos', 'POST', { p_texte: t })).d
+for (const t of ['appelle 655501234', '6 55 50 12 34', '6.55.50.12.34', '+237 655-50-12-34', '6 5 5 5 0 1 2 3 4', '6️⃣5️⃣5️⃣5️⃣0️⃣1️⃣2️⃣3️⃣4️⃣', '６５５５０１２３４', '655 5O 12 34', 'six cinq cinq cinq zéro un deux trois quatre', 'six cent cinquante cinq cinquante douze trente quatre',
+  'kiki@gmail.com', 'kiki @ gmail . com', 'kiki arobase gmail point com', 'kiki(at)gmail.com', '@kiki237', 'https://exemple.com/x', 'www.exemple.cm', 'exemple . com', 'wa.me/237655501234', 'mon site exemple point com',
+  'insta : kiki', 'mon insta c\'est kiki', 'sur snap kiki_237', 'ajoute-moi sur Telegram kiki', 'i n s t a k i k i', 'k.i.k.i.2.3.7', '12 rue de la Joie', 'rue Joffre', 'quartier Bastos', 'BP 1234']) { r = await filtre(t); ok('masqué : ' + t, String(r).includes('*****') && !/kiki|234|Bastos|Joffre|exemple/i.test(r), r) }
+for (const t of ['ça coûte 10 000 000 FCFA', 'entre 2024 et 2025', '2024-2025', 'le 30/12/2026', 'je vis à Douala', 'TikTok est nul', 'il y a un an', 'j\'ai 25 ans', 'on a gagné 3-2, puis 4-1', 'un, deux, trois, partez', 'dans la rue des gens dansent', 'Facebook a changé nos vies', 'attends… c\'est ½', 'à 20h30 ou 21h15', '100 % d\'accord']) { r = await filtre(t); ok('laissé : ' + t, r === t, r) }
+
+// Protection : D, E et la modératrice M
+const nouv = {}; for (const [x, i] of [['D', 5], ['E', 6], ['M', 7]]) { await compte('inscription', { surnom: x + n, mot_de_passe: P, majeur: true }, { ip: ip(i) }); const j = await entrer(x + n, P); nouv[x] = { j: j.d.access_token, id: j.d.user.id } }
+const D = nouv.D.j, E = nouv.E.j, M = nouv.M.j
+await sec('profils?id=eq.' + nouv.M.id, 'PATCH', { role: 'moderateur' })
+const reunir = async (x, y) => { await sec('attente?membre=not.is.null', 'DELETE'); await rpc('chercher', {}, x); return (await rpc('chercher', {}, y)).d }
+const dernier = async (j, id) => (await lire(j, id))?.messages.at(-1)?.texte
+for (const t of ['blocages', 'essais']) for (const [q, j] of [['visiteur'], ['D', D]]) { r = await req(`/rest/v1/${t}?select=*`, { method: 'GET', jeton: j }); ok(`table ${t} fermée : ${q}`, r.s >= 400, r) }
+for (const [g, c] of [['personne', { p_id: ida, p_membre: ida }], ['bloques', { x: ida, y: ida }], ['moderateur', {}], ['masquer_infos', { p_texte: 'x' }]]) { r = await rpc(g, c, D); ok(`fonction interne ${g} fermée`, r.s >= 400, r) }
+for (const [g, c] of [['a_traiter', {}], ['traiter', { p_cible: ida, p_surnom: 'x', p_decision: 'suspendre' }], ['suspendus', {}], ['lever_suspension', { p_surnom: 'x' }]]) { r = await rpc(g, c, D); ok(`${g} réservé à la modération`, /Réservé/.test(r.d.message), r) }
+r = await compte('inscription', { surnom: 'insta_kiki', mot_de_passe: P, majeur: true }, { ip: ip(8) }); ok('surnom avec compte social refusé', r.s === 400, r)
+
+let q = await reunir(D, E)
+r = await rpc('ecrire', { p_id: q, p_texte: 'appelle 655 50 12 34' }, D); ok('1er essai masqué', r.d === 'masque' && await dernier(E, q) === 'appelle *****', r)
+for (const t of ['655', '50']) await rpc('ecrire', { p_id: q, p_texte: t }, D)
+r = await rpc('ecrire', { p_id: q, p_texte: '1234' }, D); v = await lire(E, q); ok('numéro coupé en messages : tout est masqué, dernier avertissement', r.d === 'dernier' && !/655|50|1234/.test(v.messages.map(m => m.texte).join()), v)
+r = await rpc('ecrire', { p_id: q, p_texte: 'kiki@gmail.com' }, E); ok('les essais de E sont comptés à part', r.d === 'masque', r)
+r = await rpc('ecrire', { p_id: q, p_texte: 'kiki@gmail.com' }, D); ok('3e essai : conversation fermée pour les deux', r.d === 'fermee' && await lire(E, q) === null && await lire(D, q) === null, r)
+r = (await rpc('conversations_finies', {}, E)).d; ok('E peut encore la signaler', r.some(x => x.id === q), r)
+r = await rpc('signaler', { p_id: q, p_motif: 'contacts' }, C); ok('C ne signale pas une conversation des autres', r.s >= 400, r)
+r = await rpc('signaler', { p_id: q, p_motif: 'contacts' }, E); ok('E signale la conversation terminée', r.s < 300, r)
+
+const pd = (await rpc('publier', { p_sujet: 'sport', p_texte: 'Écris-moi à kiki@gmail.com' }, D)).d; ok('filtre sur le mur', (await voit(E, pd, 'tout')).texte === 'Écris-moi à *****')
+await rpc('repondre', { p_pensee: pd, p_texte: '6 55 50 12 34' }, E); ok('filtre sur les réponses', (await rpc('lire_pensee', { p_id: pd }, D)).d.reponses[0].texte === '*****')
+const pe = (await rpc('publier', { p_sujet: 'sport', p_texte: 'Pensée de E' }, E)).d
+await rpc('bloquer', { p_id: pd }, C)
+ok('blocage : ni C ni D ne se voient', !await voit(C, pd, 'tout') && (await rpc('lire_pensee', { p_id: pd }, C)).d === null && !!await voit(E, pd, 'tout'))
+r = await rpc('repondre', { p_pensee: pd, p_texte: 'x' }, C); ok('réponse impossible après un blocage', r.s >= 400, r)
+ok('blocage : jamais associés', !await reunir(C, D))
+r = (await rpc('mes_blocages', {}, C)).d; ok('C voit qui il a bloqué ; D n\'en sait rien', r.length === 1 && r[0].surnom === 'D' + n && (await rpc('mes_blocages', {}, D)).d.length === 0, r)
+await rpc('debloquer', { p_id: r[0].id }, D); ok('D ne peut pas lever ce blocage', (await rpc('mes_blocages', {}, C)).d.length === 1)
+await rpc('debloquer', { p_id: r[0].id }, C); ok('C débloque D', !!await voit(C, pd, 'tout'))
+q = await reunir(E, M); await rpc('bloquer', { p_id: q }, E); ok('bloquer ferme la conversation', typeof q === 'string' && await lire(M, q) === null)
+
+// Modération
+await rpc('signaler', { p_id: pd, p_motif: 'danger' }, C)
+const cas = async c => (await rpc('a_traiter', {}, M)).d.find(x => x.cible === c)
+r = (await rpc('a_traiter', {}, M)).d; const dc = r.find(x => x.origine === 'conversation' && x.surnom === 'D' + n); ok('M voit les signalements, copie comprise, sans leur auteur', dc?.copie.includes('Personne signalée : appelle *****') && !JSON.stringify(r).includes(nouv.E.id) && !dc.copie.includes('E' + n), dc)
+await rpc('traiter', { p_cible: dc.cible, p_surnom: dc.surnom, p_decision: 'classer' }, M); ok('classer : le dossier sort de la liste', !await cas(dc.cible))
+r = await rpc('traiter', { p_cible: pd, p_surnom: 'D' + n, p_decision: 'avertir' }, M); ok('avertir : texte retiré', r.s < 300 && !await voit(E, pd, 'tout'), r)
+r = (await req('/rest/v1/profils?select=a_avertir', { method: 'GET', jeton: D })).d; ok('D reçoit l\'avertissement', r[0].a_avertir, r)
+await rpc('avertissement_lu', {}, D); ok('avertissement lu', !(await req('/rest/v1/profils?select=a_avertir', { method: 'GET', jeton: D })).d[0].a_avertir)
+r = await rpc('traiter', { p_cible: pd, p_surnom: 'D' + n, p_decision: 'suspendre' }, M); ok('un dossier ne se traite qu\'une fois', r.s >= 400, r)
+q = await reunir(A2, E); await rpc('signaler', { p_id: pe, p_motif: 'insultes' }, C); await rpc('traiter', { p_cible: pe, p_surnom: 'E' + n, p_decision: 'suspendre' }, M)
+ok('suspendre : conversations fermées', typeof q === 'string' && await lire(A2, q) === null)
+for (const [g, c] of [['mur', {}], ['chercher', {}], ['publier', { p_sujet: 'sport', p_texte: 'x' }], ['mes_conversations', {}]]) { r = await rpc(g, c, E); ok(`suspendu : ${g} refusé`, /suspendu/.test(r.d.message), r) }
+r = (await rpc('suspendus', {}, M)).d; ok('M voit les comptes suspendus', r.some(x => x.surnom === 'E' + n), r)
+await rpc('lever_suspension', { p_surnom: 'E' + n }, M); r = await rpc('mur', {}, E); ok('suspension levée', r.s === 200, r)
+const pm = (await rpc('publier', { p_sujet: 'sport', p_texte: 'Texte de M' }, M)).d; await rpc('signaler', { p_id: pm, p_motif: 'insultes' }, C)
+ok('M ne traite pas un signalement qui la vise', !await cas(pm) && (await rpc('traiter', { p_cible: pm, p_surnom: 'M' + n, p_decision: 'classer' }, M)).s >= 400)
+r = await compte('suppression', { mot_de_passe: P }, { jeton: D }); ok('D supprime son compte malgré les signalements', r.d.ok, r)
+
 // Suppression
 r = await compte('suppression', { mot_de_passe: P }, {}); ok('suppression refusée à un visiteur', r.s === 401, r)
 r = await compte('suppression', { mot_de_passe: 'mauvais-mot' }, { jeton: B }); ok('suppression refusée sans bon mot de passe', r.s === 403, r)

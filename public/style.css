@@ -61,3 +61,5 @@ nav [aria-current]{color:var(--ink)}nav [aria-current] svg{stroke:var(--coral)}
 .moi_{margin-left:auto;background:var(--indigo);color:#fff;border-radius:18px 18px 5px 18px}
 .note{color:var(--soft);font-size:14px;text-align:center}
 #accord{background:#ffd23f;color:#1b1738;padding:14px 18px;display:grid;gap:10px}#accord:empty{display:none}#accord div{display:flex;gap:8px}#accord button{flex:1;background:#1b1738;color:#fff}#accord .n{background:#fff;color:#1b1738}
+.dossier{padding:16px 18px;display:grid;gap:10px;border-bottom:1px solid var(--line)}
+.copie{background:var(--fill);border-radius:12px;padding:12px;overflow-wrap:anywhere;white-space:pre-line}

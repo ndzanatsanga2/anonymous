@@ -6,7 +6,7 @@ const sb = CONFIG.url && supabase.createClient(CONFIG.url, CONFIG.cle)
 let moi = null, code = '', choix = [], toastT
 let liste = null, suite = false, num = 0, filtre = '', murY = 0, murLe = 0, fil = null, sujetEcrit = '', brouillon = {}
 // Conversations. « decalage » corrige l'horloge du téléphone avec celle du serveur.
-let convs = null, conv = null, decalage = 0, cherche = 0, nouveau = false, canal = null, lecture = 0
+let convs = null, conv = null, decalage = 0, cherche = 0, nouveau = false, finies = [], bloques = null, dossiers = null, exclus = [], canal = null, lecture = 0
 const ETAPES = [['5 minutes', 3e5, 6e4], ['1 heure', 36e5, 6e5], ['24 heures', 864e5, 72e5], ['permanente']]
 
 // Adresse technique tirée du surnom. Doit rester identique à adresse() dans la fonction « compte ».
@@ -26,12 +26,13 @@ async function entrer(surnom, password) {
 async function charger() {
   const { data: { session } } = await sb.auth.getSession()
   if (!session) return moi = null
-  const { data, error } = await sb.from('profils').select('surnom,sujets').eq('id', session.user.id).maybeSingle()
+  const { data, error } = await sb.from('profils').select('surnom,sujets,role,suspendu,a_avertir').eq('id', session.user.id).maybeSingle()
   if (error) throw Error('Connexion impossible. Vérifie ton réseau.')
   if (!data) await sb.auth.signOut({ scope: 'local' })
-  liste = fil = convs = conv = null; cherche = 0; nouveau = false; brouillon = {}; filtre = ''
+  liste = fil = convs = conv = null; cherche = 0; nouveau = false; bloques = dossiers = null; finies = []; brouillon = {}; filtre = ''
   moi = data; choix = [...(data?.sujets || [])]
-  if (data) ecouter(session.user.id)
+  if (data && !data.suspendu) ecouter(session.user.id)
+  if (data?.a_avertir && !data.suspendu) feuille('<div class="in"><h2>Avertissement de la modération</h2><p>Un de tes textes a été retiré parce qu\'il ne respectait pas les règles : pas d\'insultes, pas de demande d\'argent, pas d\'informations personnelles. La prochaine fois, ton compte peut être suspendu.</p><button class="go" data-a="compris">J\'ai compris</button></div>')
 }
 // Le signal reçu dit seulement qu'une conversation a changé ; le contenu est relu auprès du serveur.
 async function ecouter(id) {
@@ -128,15 +129,18 @@ const onglets = p => `<nav aria-label="Principal">${[['mur', 'Mur', 'M4 5h16M4 1
 
 const V = {
   mur: () => `<header class="top"><h1>Le mur</h1><button class="ic" data-a="actualiser" aria-label="Actualiser"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7L20 8.500M20 4v4.500h-4.500"/></svg></button><button class="go" data-a="go:ecrire">Écrire</button></header><div class="chips file">${[['', 'Pour moi'], ['tout', 'Tout'], ...Object.entries(SUJETS)].map(([k, v]) => `<button class="chip" data-a="filtre:${k}" aria-pressed="${filtre === k}">${v}</button>`).join('')}</div><div class="scr">${err}${!liste ? '<p class="pad">Chargement…</p>' : liste.map(t => carte(t)).join('') || '<div class="pad"><h2>Rien ici pour le moment</h2><p>Écris la première pensée, ou regarde tous les sujets.</p></div>'}${liste && suite ? '<div class="pad"><button class="alt" data-a="plus">Voir plus</button></div>' : ''}</div>`,
+  suspendu: () => `<div class="salon"><h1>Compte suspendu</h1><p>La modération a suspendu ce compte après un ou plusieurs signalements. Tu ne peux plus lire ni écrire.</p><button class="go" data-a="sortir">Se déconnecter</button><button class="txt" data-a="verif:suppression">Supprimer mon compte</button></div>`,
+  bloques: () => `${retour('Personnes bloquées', 'profil')}<div class="scr">${err}${!bloques ? '<p class="pad">Chargement…</p>' : bloques.map(b => `<div class="rang">${motif(b.surnom, 46)}<span><b>${esc(b.surnom)}</b></span><button class="alt" data-a="debloquer:${b.id}">Débloquer</button></div>`).join('') || '<p class="pad">Tu n\'as bloqué personne.</p>'}</div>`,
+  moderation: () => `${retour('Modération', 'profil')}<div class="scr">${err}${!dossiers ? '<p class="pad">Chargement…</p>' : dossiers.map((d, i) => `<section class="dossier"><h3>${d.motifs.map(m => MOTIFS[m]).join(', ')}</h3><small>${{ pensee: 'Pensée', reponse: 'Réponse', conversation: 'Conversation' }[d.origine]} de ${esc(d.surnom || 'un compte supprimé')}, ${quand(d.cree_le)}.${d.plusieurs ? ' Signalé par plusieurs personnes.' : ''}${d.deja_averti ? ' Déjà averti.' : ''}</small><p class="copie">${esc(d.copie)}</p><div class="chips"><button class="chip" data-a="traiter:${i}:classer">Classer</button>${d.origine !== 'conversation' ? `<button class="chip" data-a="traiter:${i}:retirer">Retirer le texte</button>` : ''}${d.surnom ? `<button class="chip" data-a="traiter:${i}:avertir">Avertir</button><button class="chip bad" data-a="traiter:${i}:suspendre">Suspendre</button>` : ''}</div></section>`).join('') || '<p class="pad">Aucun signalement à traiter.</p>'}${exclus.length ? `<h3 class="t">Comptes suspendus</h3>${exclus.map(x => `<div class="rang"><span><b>${esc(x.surnom)}</b></span><button class="alt" data-a="lever:${esc(x.surnom)}">Rétablir</button></div>`).join('')}` : ''}</div>`,
   salon: () => cherche ? `<div class="salon" role="status"><div class="tourne">${motif('Ndop', 190)}</div><h1>On cherche quelqu'un</h1><p id="attente">Garde l'application ouverte. Rappel : ne donne ni numéro, ni compte, ni adresse.</p><button class="txt" data-a="annuler">Annuler</button></div>`
     : `<div class="salon">${motif('Ndop', 190)}<h1>Cinq minutes avec quelqu'un</h1><p>Une personne au hasard. Vous continuez seulement si vous le voulez tous les deux.</p>${err}<button class="go" data-a="commencer">Commencer une conversation</button></div>`,
   conversations: () => {
     const rang = c => `<button class="rang" data-a="go:conv-${c.id}">${motif(c.surnom, 46)}<span><b>${esc(c.surnom)}</b><small>${c.nouveau ? '<strong>Nouveau message</strong>' : esc(c.apercu || 'Aucun message')}</small></span>${c.fin ? `<small data-fin="${esc(c.fin)}">${duree(reste(c))}</small>` : ''}</button>`
     const a = (convs || []).filter(c => c.etape < 3), b = (convs || []).filter(c => c.etape === 3)
-    return `<header class="top"><h1>Conversations</h1></header><div class="scr">${err}${!convs ? '<p class="pad">Chargement…</p>' : `<h3 class="t">En cours</h3>${a.map(rang).join('') || '<p class="t"><small>Aucune. Va au salon pour en commencer une.</small></p>'}<h3 class="t">Permanentes</h3>${b.map(rang).join('') || '<p class="t"><small>Elles apparaissent quand vous choisissez tous les deux de continuer jusqu\'au bout.</small></p>'}`}</div>`
+    return `<header class="top"><h1>Conversations</h1></header><div class="scr">${err}${!convs ? '<p class="pad">Chargement…</p>' : `<h3 class="t">En cours</h3>${a.map(rang).join('') || '<p class="t"><small>Aucune. Va au salon pour en commencer une.</small></p>'}<h3 class="t">Permanentes</h3>${b.map(rang).join('') || '<p class="t"><small>Elles apparaissent quand vous choisissez tous les deux de continuer jusqu\'au bout.</small></p>'}${finies.length ? `<h3 class="t">Terminées depuis moins de 24 heures</h3>${finies.map(f => `<div class="rang"><span><b>Conversation disparue</b><small>${quand(f.finie_le)}</small></span><button class="txt bad" data-a="motifs:${f.id}">Signaler</button></div>`).join('')}` : ''}`}</div>`
   },
   conv: () => conv === null ? `${retour('Conversation', 'conversations')}${err}<p class="pad">Chargement…</p>`
-    : !conv ? `<div class="salon">${motif('Écho', 190)}<h1>Conversation terminée</h1><p>Elle a disparu pour vous deux, et vous ne serez plus associés.</p><button class="go" data-a="go:salon">Rencontrer quelqu'un d'autre</button><button class="txt" data-a="go:mur">Retour au mur</button></div>`
+    : !conv ? `<div class="salon">${motif('Écho', 190)}<h1>Conversation terminée</h1><p>Elle a disparu pour vous deux, et vous ne serez plus associés. Tu peux encore la signaler pendant 24 heures.</p><button class="go" data-a="go:salon">Rencontrer quelqu'un d'autre</button><button class="txt" data-a="motifs:${esc(convId())}">Signaler</button><button class="txt" data-a="bloquer:${esc(convId())}">Bloquer cette personne</button><button class="txt" data-a="go:mur">Retour au mur</button></div>`
     : `<header class="top"><button class="ic" data-a="go:conversations" aria-label="Retour"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>${motif(conv.surnom, 36)}<h2>${esc(conv.surnom)}</h2>${conv.fin ? `<span class="temps" role="timer" data-fin="${esc(conv.fin)}"></span>` : ''}<button class="ic" data-a="menuConv" aria-label="Options"><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></button></header>${conv.fin ? '<div class="piste"><i id="jauge"></i></div>' : ''}<div class="scr" id="fil" aria-live="polite"></div><div id="accord"></div><form class="bar" data-f="message">${err}<textarea id="d-message" rows="1" maxlength="500" placeholder="Ton message" aria-label="Ton message" required>${esc(brouillon.message || '')}</textarea><button class="go">Envoyer</button></form>`,
   ecrire: () => `${retour('Une pensée', 'mur')}<form class="scr pad" data-f="publier"><div><label for="d-pensee">Qu'est-ce que tu penses vraiment ?</label><textarea id="d-pensee" rows="6" maxlength="280" required>${esc(brouillon.pensee || '')}</textarea></div><b>Sujet</b><div class="chips">${Object.entries(SUJETS).map(([k, v]) => `<button type="button" class="chip" data-a="sujetEcrit:${k}" aria-pressed="${(sujetEcrit || moi.sujets[0]) === k}">${v}</button>`).join('')}</div>${err}<button class="go">Publier</button><small>Trois pensées par jour au plus. N'écris rien qui permette de te reconnaître.</small></form>`,
   pensee: () => fil === null ? `${retour('Pensée', 'mur')}${err}<p class="pad">Chargement…</p>` : !fil ? `${retour('Pensée', 'mur')}<p class="pad">Cette pensée n'existe plus, ou tu l'as masquée.</p>` : `${retour('Pensée', 'mur')}<div class="scr">${carte(fil, 1)}${fil.reponses.map(r => `<div class="re">${motif(r.surnom, 36)}<div><b>${esc(r.surnom)}</b><p>${esc(r.texte)}</p></div>${points(r.id, r.a_moi, r.surnom)}</div>`).join('') || '<p class="pad"><small>Pas encore de réponse.</small></p>'}</div><form class="bar" data-f="repondre">${err}<textarea id="d-reponse" rows="2" maxlength="280" placeholder="Répondre" aria-label="Répondre" required>${esc(brouillon.reponse || '')}</textarea><button class="go">Envoyer</button></form>`,
@@ -146,16 +150,17 @@ const V = {
   recuperation: () => `${retour('Retrouver ton compte')}<form class="scr pad" data-f="recuperation">${surnom}<div><label for="cs">Code de secours</label><input id="cs" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX" required></div>${mdp('Nouveau mot de passe', 'new-password')}${err}<button class="go">Changer le mot de passe</button><small>Tes autres appareils seront déconnectés et tu recevras un nouveau code.</small></form>`,
   code: () => `<div class="scr pad"><h1>Note ce code maintenant</h1><p>Sans e-mail, c'est le seul moyen de retrouver ton compte si tu oublies ton mot de passe. Il ne sera plus affiché.</p><div class="code">${esc(code)}</div><button class="alt" data-a="copier">Copier le code</button><button class="go" data-a="note">Je l'ai noté</button></div>`,
   sujets: () => `<div class="scr pad"><h1>De quoi veux-tu parler ?</h1><p>Choisis au moins un sujet. Tu pourras changer plus tard.</p>${puces()}${err}<button class="go" data-a="sujets" ${choix.length ? '' : 'disabled'}>Continuer</button></div>`,
-  profil: () => `<header class="top"><h1>Profil</h1></header><div class="scr pad"><div class="moi">${motif(moi.surnom, 84)}<div><h2>${esc(moi.surnom)}</h2><small>Ce motif est dessiné à partir de ton surnom.</small></div></div><h3>Mes sujets</h3>${puces()}${err}<button class="go" data-a="sujets" ${choix.length && [...choix].sort().join() !== [...moi.sujets].sort().join() ? '' : 'disabled'}>Enregistrer mes sujets</button><h3>Compte</h3><button class="alt" data-a="verif:nouveau_code">Créer un nouveau code de secours</button><button class="alt" data-a="sortir">Se déconnecter</button><button class="txt bad" data-a="verif:suppression">Supprimer mon compte</button></div>`,
+  profil: () => `<header class="top"><h1>Profil</h1></header><div class="scr pad"><div class="moi">${motif(moi.surnom, 84)}<div><h2>${esc(moi.surnom)}</h2><small>Ce motif est dessiné à partir de ton surnom.</small></div></div><h3>Mes sujets</h3>${puces()}${err}<button class="go" data-a="sujets" ${choix.length && [...choix].sort().join() !== [...moi.sujets].sort().join() ? '' : 'disabled'}>Enregistrer mes sujets</button><h3>Compte</h3><button class="alt" data-a="verif:nouveau_code">Créer un nouveau code de secours</button><button class="alt" data-a="go:bloques">Personnes bloquées</button>${moi.role === 'moderateur' ? '<button class="alt" data-a="go:moderation">Modération</button>' : ''}<button class="alt" data-a="sortir">Se déconnecter</button><button class="txt bad" data-a="verif:suppression">Supprimer mon compte</button></div>`,
 }
 const PUBLIC = ['accueil', 'inscription', 'connexion', 'recuperation']
 function page() { // la page demandée, corrigée selon l'état du compte
   const p = location.hash.slice(1)
   if (code) return 'code'
   if (!moi) return PUBLIC.includes(p) ? p : 'accueil'
+  if (moi.suspendu) return 'suspendu'
   if (!moi.sujets.length) return 'sujets'
   const n = p.split('-')[0]
-  return ['ecrire', 'pensee', 'salon', 'conversations', 'conv', 'profil'].includes(n) ? n : 'mur'
+  return ['ecrire', 'pensee', 'salon', 'conversations', 'conv', 'profil', 'bloques'].includes(n) || n === 'moderation' && moi.role === 'moderateur' ? n : 'mur'
 }
 function dessiner() { const p = page(); $('#view').innerHTML = sb ? V[p]() + (['mur', 'salon', 'conversations', 'profil'].includes(p) ? onglets(p) : '') : '<div class="pad"><h1>Configuration absente</h1><p>Renseigne l\'adresse et la clé publique du projet dans config.js.</p></div>'; if (sb && p === 'conv') messages() }
 // Dessine l'écran demandé, puis charge ses données.
@@ -167,7 +172,11 @@ async function ouvrir() {
     dessiner(); await majConv()
   } else if (p === 'conversations') {
     if (!convs) dessiner()
-    await voirNouveaux(); if (page() === p) dessiner()
+    await voirNouveaux(); finies = await rpc('conversations_finies'); if (page() === p) dessiner()
+  } else if (p === 'bloques') {
+    dessiner(); bloques = await rpc('mes_blocages'); if (page() === p) dessiner()
+  } else if (p === 'moderation') {
+    dessiner(); [dossiers, exclus] = await Promise.all([rpc('a_traiter'), rpc('suspendus')]); if (page() === p) dessiner()
   } else if (p === 'mur') {
     if (Date.now() - murLe > 3e5) liste = null
     if (!liste) { murY = 0; dessiner(); await chargerMur() }
@@ -204,15 +213,22 @@ const A = {
   async commencer() { cherche = Date.now(); dessiner(); await chercher() },
   annuler() { arreter(); dessiner() },
   async decider(v) { const id = conv.id; await rpc('decider', { p_id: id, p_oui: !!v }); await majConv(); if (conv) tic() },
-  menuConv() { feuille(`<div class="in"><h2>Quitter cette conversation ?</h2><p>Elle disparaîtra pour vous deux et vous ne serez plus associés.</p>${err}<button class="go" data-a="quitter">Quitter</button><button class="txt" data-a="fermer">Annuler</button></div>`) },
+  menuConv() { feuille(`<div class="in"><h2>${esc(conv.surnom)}</h2><button class="alt" data-a="motifs:${conv.id}">Signaler</button><button class="alt" data-a="demandeQuitter">Quitter la conversation</button><button class="alt bad" data-a="bloquer:${conv.id}">Bloquer</button><button class="txt" data-a="fermer">Annuler</button></div>`) },
+  demandeQuitter() { feuille(`<div class="in"><h2>Quitter cette conversation ?</h2><p>Elle disparaîtra pour vous deux et vous ne serez plus associés.</p>${err}<button class="go" data-a="quitter">Quitter</button><button class="txt" data-a="fermer">Annuler</button></div>`) },
+  bloquer(id) { feuille(`<div class="in"><h2>Bloquer cette personne ?</h2><p>Vous ne verrez plus vos textes, et vos conversations s'arrêtent. Elle n'est pas prévenue.</p>${err}<button class="go" data-a="bloquer2:${id}">Bloquer</button><button class="txt" data-a="fermer">Annuler</button></div>`) },
+  async bloquer2(id) { await rpc('bloquer', { p_id: id }); A.fermer(); liste = null; toast('Personne bloquée.'); if (['mur', 'pensee'].includes(page())) { fil = null; aller('mur') } else await ouvrir() },
+  async debloquer(id) { await rpc('debloquer', { p_id: id }); liste = null; await ouvrir() },
+  async traiter(i, d) { const x = dossiers[i]; await rpc('traiter', { p_cible: x.cible, p_surnom: x.surnom, p_decision: d }); liste = null; await ouvrir(); toast('Signalement traité.') },
+  async lever(s) { await rpc('lever_suspension', { p_surnom: s }); await ouvrir(); toast('Compte rétabli.') },
+  async compris() { await rpc('avertissement_lu'); A.fermer() },
   async quitter() { await rpc('quitter', { p_id: conv.id }); A.fermer(); await majConv() },
   actualiser() { liste = null; return ouvrir() },
   async plus() { const y = $('.scr').scrollTop; await chargerMur(num + 1); if (page() === 'mur') { dessiner(); $('.scr').scrollTop = y } },
   sujetEcrit(k) { sujetEcrit = k; const y = $('.scr').scrollTop; dessiner(); $('.scr').scrollTop = y },
-  options(id, a_moi) { feuille(`<div class="in">${a_moi ? `<h2>Supprimer ce texte ?</h2><p>C'est définitif.${fil && fil.id !== id && page() === 'pensee' ? '' : ' Les réponses à une pensée disparaissent avec elle.'}</p>${err}<button class="go" data-a="supprimer:${id}">Supprimer</button>` : `<h2>Ce texte</h2>${err}<button class="alt" data-a="masquer:${id}">Masquer pour moi</button><button class="alt" data-a="motifs:${id}">Signaler</button>`}<button class="txt" data-a="fermer">Annuler</button></div>`) },
+  options(id, a_moi) { feuille(`<div class="in">${a_moi ? `<h2>Supprimer ce texte ?</h2><p>C'est définitif.${fil && fil.id !== id && page() === 'pensee' ? '' : ' Les réponses à une pensée disparaissent avec elle.'}</p>${err}<button class="go" data-a="supprimer:${id}">Supprimer</button>` : `<h2>Ce texte</h2>${err}<button class="alt" data-a="masquer:${id}">Masquer pour moi</button><button class="alt" data-a="motifs:${id}">Signaler</button><button class="alt bad" data-a="bloquer:${id}">Bloquer cette personne</button>`}<button class="txt" data-a="fermer">Annuler</button></div>`) },
   async supprimer(id) { await rpc('supprimer', { p_id: id }); A.fermer(); toast('Texte supprimé.'); await retirer(id) },
   async masquer(id) { await rpc('masquer', { p_id: id }); A.fermer(); toast('Texte masqué.', 'Annuler', async () => { await rpc('masquer', { p_id: id, p_actif: false }); liste = null; await ouvrir() }); await retirer(id) },
-  motifs(id) { feuille(`<form data-f="signaler" data-id="${id}"><h2>Que se passe-t-il ?</h2>${Object.entries(MOTIFS).map(([k, v]) => `<label class="check"><input type="radio" name="motif" id="m-${k}" value="${k}" required>${v}</label>`).join('')}<small>Une copie du texte est envoyée à la modération. L'autre personne n'est pas prévenue, et tu ne verras plus ce texte.</small>${err}<button class="go">Envoyer le signalement</button><button type="button" class="txt" data-a="fermer">Annuler</button></form>`) },
+  motifs(id) { feuille(`<form data-f="signaler" data-id="${id}"><h2>Que se passe-t-il ?</h2>${Object.entries(MOTIFS).map(([k, v]) => `<label class="check"><input type="radio" name="motif" id="m-${k}" value="${k}" required>${v}</label>`).join('')}<small>Une copie est envoyée à la modération. L'autre personne n'est pas prévenue, et un texte du mur disparaît pour toi.</small>${err}<button class="go">Envoyer le signalement</button><button type="button" class="txt" data-a="fermer">Annuler</button></form>`) },
   async sortir() { arreter(); await sb.removeAllChannels(); await sb.auth.signOut({ scope: 'local' }); moi = liste = fil = convs = conv = null; nouveau = false; brouillon = {}; aller('accueil') },
   verif(a) {
     const s = a === 'suppression'
@@ -234,14 +250,16 @@ const F = {
     code = r.code; dessiner()
     await entrer(s, p).catch(() => toast('Mot de passe changé. Note ton code, puis connecte-toi.'))
   },
-  async publier() { await rpc('publier', { p_sujet: sujetEcrit || moi.sujets[0], p_texte: $('#d-pensee').value }); brouillon.pensee = ''; liste = null; aller('mur'); toast('Pensée publiée.') },
+  async publier() { const t = $('#d-pensee').value, id = await rpc('publier', { p_sujet: sujetEcrit || moi.sujets[0], p_texte: t }), p = await rpc('lire_pensee', { p_id: id }).catch(() => null); brouillon.pensee = ''; liste = null; aller('mur'); toast(p?.texte.includes('*****') && !t.includes('*****') ? 'Pensée publiée. Une information personnelle a été masquée.' : 'Pensée publiée.') },
   async repondre() { await rpc('repondre', { p_pensee: fil.id, p_texte: $('#d-reponse').value }); brouillon.reponse = $('#d-reponse').value = ''; await ouvrir(); $('.scr').scrollTop = 1e9 },
   async message() {
     const i = $('#d-message'), id = conv.id
-    try { await rpc('ecrire', { p_id: id, p_texte: i.value }) } catch (x) { if (/terminée/.test(x.message)) return majConv(); throw x }
+    let etat
+    try { etat = await rpc('ecrire', { p_id: id, p_texte: i.value }) } catch (x) { if (/terminée/.test(x.message)) return majConv(); throw x }
     brouillon.message = i.value = ''; await majConv(); if (conv) { $('#fil').scrollTop = 1e9; $('#d-message').focus() }
+    if (etat !== 'ok') toast({ masque: 'Information personnelle masquée. L\'autre ne voit que des étoiles.', dernier: 'Dernier avertissement : au prochain essai, la conversation sera fermée.', fermee: 'Conversation fermée : trop d\'essais de partage d\'informations personnelles.' }[etat])
   },
-  async signaler(f) { const id = f.dataset.id; await rpc('signaler', { p_id: id, p_motif: new FormData(f).get('motif') }); A.fermer(); toast('Signalement envoyé. Merci.'); await retirer(id) },
+  async signaler(f) { const id = f.dataset.id; await rpc('signaler', { p_id: id, p_motif: new FormData(f).get('motif') }); A.fermer(); toast('Signalement envoyé. Merci.'); if (page() !== 'conv') await retirer(id) },
   async nouveau_code() { const r = await compte('nouveau_code', { mot_de_passe: $('#dlg #pw').value }); A.fermer(); code = r.code; dessiner() },
   async suppression() { await compte('suppression', { mot_de_passe: $('#dlg #pw').value }); A.fermer(); await A.sortir(); toast('Compte supprimé.') },
 }

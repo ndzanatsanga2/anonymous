@@ -11,7 +11,7 @@ Réseau social anonyme entre utilisateurs, sans aucun chiffre visible. Applicati
 1. Comptes : fait
 2. Mur des pensées : fait
 3. Conversation aléatoire : fait
-4. Protection et modération
+4. Protection et modération : fait
 
 ## Mise en ligne
 
@@ -30,5 +30,11 @@ npx supabase functions deploy compte
 ```
 
 Dans Supabase, **désactiver les inscriptions publiques** (Authentication > Sign In / Providers) et garder la connexion par e-mail active : elle sert avec des adresses techniques fictives.
+
+Pour nommer une personne à la modération, dans l'éditeur SQL de Supabase :
+
+```sql
+update public.profils set role = 'moderateur' where surnom = 'SON_SURNOM';
+```
 
 `supabase.js` est la version 2.121.0 de `@supabase/supabase-js`, copiée telle quelle. Les polices Figtree et Gabarito sont sous licence SIL OFL 1.1.

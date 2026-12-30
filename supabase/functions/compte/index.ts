@@ -54,6 +54,7 @@ async function agir(req: Request, d: Record<string, unknown>) {
     if (!/^[A-Za-z0-9_À-ÖØ-öø-ÿ]{3,20}$/.test(surnom)) throw new Refus('Surnom : 3 à 20 lettres, chiffres ou « _ ».')
     if (surnom.replace(/\D/g, '').length > 5) throw new Refus('Le surnom ne peut pas ressembler à un numéro.')
     if (/^(admin|mod[ée]rat|support|anonymous)/i.test(surnom)) throw new Refus('Ce surnom est réservé.')
+    if (/whatsapp|snapchat|telegram|facebook|tiktok|insta(_|gram|\d|$)/i.test(surnom)) throw new Refus('Le surnom ne peut pas indiquer un compte social.')
     const mdp = motDePasse(d.mot_de_passe)
     if (d.majeur !== true) throw new Refus('Il faut avoir 18 ans ou plus.')
     await limite(ip, 'essai', 30, 3600, 'Trop d\'essais. Réessaie dans une heure.')
