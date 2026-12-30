@@ -23,6 +23,7 @@ img{display:block;max-width:100%;object-fit:cover}
 #app{height:100%;max-width:480px;margin:auto;background:var(--bg);display:flex;flex-direction:column;position:relative;overflow:hidden}
 #view{flex:1;min-height:0;display:flex;flex-direction:column;position:relative}
 .scr{flex:1;overflow-y:auto}#view:has(nav) .scr{padding-bottom:calc(104px + env(safe-area-inset-bottom))}
+#ouverture{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center}#ouverture img{border-radius:28px;border:1px solid var(--line)}#ouverture b{font:400 34px/1 var(--titre);letter-spacing:-.03em}#ouverture p{color:var(--soft);max-width:34ch;overflow-wrap:anywhere}
 .pad{padding:18px;display:grid;gap:16px;align-content:start}
 .top{display:flex;align-items:center;gap:10px;padding:calc(12px + env(safe-area-inset-top)) 18px 12px;min-height:68px;flex:none}
 .top>.ic:first-child{margin-left:-4px}.top h1{flex:1}.top h2{flex:1;overflow-wrap:anywhere}

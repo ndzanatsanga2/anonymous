@@ -3,7 +3,7 @@ const $ = s => document.querySelector(s), esc = s => String(s).replace(/[&<>"']/
 const SUJETS = { sport: 'Sport', politique: 'Politique', humour: 'Humour', musique: 'Musique', relations: 'Relations', travail: 'Travail', croyances: 'Croyances' }
 const LIENS = '<small class="liens"><a href="conditions.html" target="_blank">Conditions d\'utilisation</a> · <a href="confidentialite.html" target="_blank">Confidentialité</a> · <a href="protection-mineurs.html" target="_blank">Protection des mineurs</a></small>'
 const MOTIFS = { insultes: 'Insultes ou harcèlement', argent: 'Demande d\'argent', contacts: 'Partage ou demande de contacts', mineur: 'Semble mineur', danger: 'Menace ou danger' }
-let moi = null, code = '', choix = [], toastT
+let moi = null, panne = '', code = '', choix = [], toastT
 let liste = null, suite = false, num = 0, filtre = '', murY = 0, murLe = 0, fil = null, sujetEcrit = '', brouillon = {}
 // Conversations. « decalage » corrige l'horloge du téléphone avec celle du serveur.
 let convs = null, conv = null, decalage = 0, cherche = 0, nouveau = false, finies = [], bloques = null, dossiers = null, exclus = [], lecture = 0, bouge = 0, reluLe = 0
@@ -31,8 +31,9 @@ const boutonAvis = () => `<button class="alt" data-a="avis">${avis ? 'Désactive
 
 // Toutes les demandes passent par le serveur ; la session est dans un cookie que ce code ne peut pas lire.
 async function rpc(f, a = {}) {
-  let r, d
-  try { r = await fetch('/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ f, a }) }); d = await r.json() } catch { throw Error('Connexion impossible. Vérifie ton réseau.') }
+  // Sans réponse après 12 secondes, on le dit au lieu d'attendre toujours.
+  let r, d; const stop = new AbortController(), t = setTimeout(() => stop.abort(), 12e3)
+  try { r = await fetch('/api', { signal: stop.signal, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ f, a }) }); d = await r.json() } catch { throw Error('Connexion impossible. Vérifie ton réseau.') } finally { clearTimeout(t) }
   if (r.ok) return d.d
   if (r.status === 401 && moi) { vider(); moi = null; aller('accueil') }
   throw Object.assign(Error(d.erreur || 'Le service a un problème. Réessaie dans un instant.'), { statut: r.status })
@@ -130,6 +131,7 @@ const onglets = p => `<nav aria-label="Principal">${[['mur', 'Mur', 'M4 5h16M4 1
 const V = {
   mur: () => `<header class="top"><h1>Le mur</h1><button class="ic" data-a="actualiser" aria-label="Actualiser"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7L20 8.500M20 4v4.500h-4.500"/></svg></button><button class="go" data-a="go:ecrire">Écrire</button></header><div class="chips file">${[['', 'Pour moi'], ['tout', 'Tout'], ...Object.entries(SUJETS)].map(([k, v]) => `<button class="chip" data-a="filtre:${k}" aria-pressed="${filtre === k}">${v}</button>`).join('')}</div><div class="scr">${err}${!liste ? '<p class="pad">Chargement…</p>' : liste.map(t => carte(t)).join('') || `<div class="pad">${img('ecrire', 'vide')}<h2>Rien ici pour le moment</h2><p>Écris la première pensée, ou regarde tous les sujets.</p></div>`}${liste && suite ? '<div class="pad"><button class="alt" data-a="plus">Voir plus</button></div>' : ''}</div>`,
   conditions: () => affiche('porte', `<div class="feuille"><h1>Nos conditions</h1><p>Anonymous a maintenant des conditions d'utilisation et une politique de confidentialité. Lis-les, puis accepte les conditions pour continuer.</p>${LIENS}${err}<button class="go" data-a="accepter">J'ai 18 ans ou plus et j'accepte</button><button class="alt" data-a="sortir">Se déconnecter</button><button class="txt bad" data-a="verif:suppression">Supprimer mon compte</button></div>`),
+  panne: () => `<div class="salon">${img('fil', 'fond')}<h1>Pas de connexion</h1><p>${esc(panne)}</p><button class="go" data-a="reessayer">Réessayer</button></div>`,
   suspendu: () => `<div class="salon">${img('fin', 'fond')}<h1>Compte suspendu</h1><p>La modération a suspendu ce compte après un ou plusieurs signalements. Tu ne peux plus lire ni écrire.</p><button class="go" data-a="sortir">Se déconnecter</button><button class="txt" data-a="verif:suppression">Supprimer mon compte</button>${LIENS}</div>`,
   bloques: () => `${retour('Personnes bloquées', 'profil')}<div class="scr">${err}${!bloques ? '<p class="pad">Chargement…</p>' : bloques.map(b => `<div class="rang">${motif(b.surnom, 46)}<span><b>${esc(b.surnom)}</b></span><button class="alt" data-a="debloquer:${b.id}">Débloquer</button></div>`).join('') || '<p class="pad">Tu n\'as bloqué personne.</p>'}</div>`,
   moderation: () => `${retour('Modération', 'profil')}<div class="scr">${err}${!dossiers ? '<p class="pad">Chargement…</p>' : dossiers.map((d, i) => `<section class="dossier"><h3>${d.motifs.map(m => MOTIFS[m]).join(', ')}</h3><small>${{ pensee: 'Pensée', reponse: 'Réponse', conversation: 'Conversation' }[d.origine]} de ${esc(d.surnom || 'un compte supprimé')}, ${quand(d.cree_le)}.${d.plusieurs ? ' Signalé par plusieurs personnes.' : ''}${d.deja_averti ? ' Déjà averti.' : ''}</small><p class="copie">${esc(d.copie)}</p><div class="chips"><button class="chip" data-a="traiter:${i}:classer">Classer</button>${d.origine !== 'conversation' ? `<button class="chip" data-a="traiter:${i}:retirer">Retirer le texte</button>` : ''}${d.surnom ? `<button class="chip" data-a="traiter:${i}:avertir">Avertir</button><button class="chip bad" data-a="traiter:${i}:suspendre">Suspendre</button>` : ''}</div></section>`).join('') || '<p class="pad">Aucun signalement à traiter.</p>'}${exclus.length ? `<h3 class="t">Comptes suspendus</h3>${exclus.map(x => `<div class="rang"><span><b>${esc(x.surnom)}</b></span><button class="alt" data-a="lever:${esc(x.surnom)}">Rétablir</button></div>`).join('')}` : ''}</div>`,
@@ -156,6 +158,7 @@ const V = {
 const PUBLIC = ['accueil', 'inscription', 'connexion', 'recuperation']
 function page() { // la page demandée, corrigée selon l'état du compte
   const p = location.hash.slice(1)
+  if (panne) return 'panne'
   if (code) return 'code'
   if (!moi) return PUBLIC.includes(p) ? p : 'accueil'
   if (moi.suspendu) return 'suspendu'
@@ -222,6 +225,7 @@ const A = {
   async debloquer(id) { await rpc('debloquer', { p_id: id }); liste = null; await ouvrir() },
   async traiter(i, d) { const x = dossiers[i]; await rpc('traiter', { p_cible: x.cible, p_surnom: x.surnom, p_decision: d }); liste = null; await ouvrir(); toast('Signalement traité.') },
   async lever(s) { await rpc('lever_suspension', { p_surnom: s }); await ouvrir(); toast('Compte rétabli.') },
+  reessayer: () => demarrer(),
   async accepter() { await rpc('accepter_conditions'); await charger(); aller('mur') },
   async compris() { await rpc('avertissement_lu'); A.fermer() },
   async quitter() { await rpc('quitter', { p_id: conv.id }); A.fermer(); await majConv() },
@@ -311,5 +315,6 @@ setInterval(() => { if (cherche && !document.hidden) lancer(chercher, $('#view')
 document.addEventListener('scroll', e => { if (page() === 'mur' && liste && e.target.className === 'scr') murY = e.target.scrollTop }, true)
 addEventListener('hashchange', () => { if ($('#dlg').open) $('#dlg').close(); route() })
 if ('serviceWorker' in navigator) { navigator.serviceWorker.register('sw.js').catch(() => {}); navigator.serviceWorker.addEventListener('message', () => relire(true)) }
-charger().catch(x => toast(x.message)).finally(route)
+async function demarrer() { try { await charger(); panne = '' } catch (x) { panne = x.message } await route() }
+demarrer()
 }
