@@ -1,10 +1,10 @@
 # Fiche Google Play (brouillon)
 
-Le nom, l'identifiant et les textes entre crochets restent à confirmer.
+Le nom est choisi : Anonymous. Les pages légales restent à compléter.
 
 ## Textes
 
-**Nom (30 caractères au plus)** : Anonymous [nom provisoire]
+**Nom (30 caractères au plus)** : Anonymous
 
 **Description courte (80 au plus)** : Des pensées et des conversations, sans photo, sans abonnés, sans chiffres.
 
@@ -58,7 +58,7 @@ Réservé aux personnes de 18 ans ou plus. Les insultes, les demandes d'argent e
 
 ## Étapes
 
-1. Choisir le nom définitif et, si possible, l'adresse du site. Changer `identifiant` et `site` dans `android/gradle.properties`.
+1. Confirmer l'adresse du site et l'identifiant. Au besoin, changer `identifiant` et `site` dans `android/gradle.properties`.
 2. Compléter et publier les pages légales.
 3. Ouvrir le compte développeur Google.
 4. Créer la clé d'envoi, la garder en lieu sûr, puis fabriquer le fichier `.aab`.

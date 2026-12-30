@@ -1,4 +1,4 @@
-# Anonymous (nom provisoire)
+# Anonymous
 
 Réseau social anonyme entre utilisateurs, sans aucun chiffre visible. Application web installable, en français, pour adultes.
 
