@@ -5,6 +5,9 @@ const MOTIFS = { insultes: 'Insultes ou harcèlement', argent: 'Demande d\'argen
 const sb = CONFIG.url && supabase.createClient(CONFIG.url, CONFIG.cle)
 let moi = null, code = '', choix = [], toastT
 let liste = null, suite = false, num = 0, filtre = '', murY = 0, murLe = 0, fil = null, sujetEcrit = '', brouillon = {}
+// Conversations. « decalage » corrige l'horloge du téléphone avec celle du serveur.
+let convs = null, conv = null, decalage = 0, cherche = 0, nouveau = false, canal = null, lecture = 0
+const ETAPES = [['5 minutes', 3e5, 6e4], ['1 heure', 36e5, 6e5], ['24 heures', 864e5, 72e5], ['permanente']]
 
 // Adresse technique tirée du surnom. Doit rester identique à adresse() dans la fonction « compte ».
 const adresse = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s.normalize('NFC').toLowerCase())))]
@@ -26,8 +29,71 @@ async function charger() {
   const { data, error } = await sb.from('profils').select('surnom,sujets').eq('id', session.user.id).maybeSingle()
   if (error) throw Error('Connexion impossible. Vérifie ton réseau.')
   if (!data) await sb.auth.signOut({ scope: 'local' })
-  liste = fil = null; brouillon = {}; filtre = ''
+  liste = fil = convs = conv = null; cherche = 0; nouveau = false; brouillon = {}; filtre = ''
   moi = data; choix = [...(data?.sujets || [])]
+  if (data) ecouter(session.user.id)
+}
+// Le signal reçu dit seulement qu'une conversation a changé ; le contenu est relu auprès du serveur.
+async function ecouter(id) {
+  await sb.removeAllChannels(); await sb.realtime.setAuth()
+  canal = sb.channel('moi:' + id, { config: { private: true } }).on('broadcast', { event: 'maj' }, ({ payload }) => lancer(async () => {
+    const p = page()
+    if (p === 'conv' && convId() === payload.c) return majConv()
+    if (cherche) return chercher()
+    if (p === 'conversations') return ouvrir()
+    await voirNouveaux()
+  }, $('#view'))).subscribe()
+  voirNouveaux().catch(() => {})
+}
+async function voirNouveaux() {
+  convs = await rpc('mes_conversations'); caler(convs[0]); nouveau = convs.some(c => c.nouveau)
+  $('nav [data-a="go:conversations"]')?.classList.toggle('neuf', nouveau)
+}
+const caler = c => { if (c) decalage = new Date(c.maintenant) - Date.now() }
+const reste = c => new Date(c.fin) - Date.now() - decalage
+const duree = ms => { const s = Math.max(0, Math.ceil(ms / 1e3)), d = x => String(x).padStart(2, '0'); return s >= 3600 ? `${s / 3600 | 0} h ${d(s % 3600 / 60 | 0)}` : `${s / 60 | 0}:${d(s % 60)}` }
+const convId = () => location.hash.slice(6)
+
+async function chercher() {
+  if (!cherche) return
+  try {
+    const id = await rpc('chercher')
+    if (!cherche) return id ? undefined : rpc('arreter_recherche') // annulé pendant l'appel
+    if (id) { cherche = 0; aller('conv-' + id) }
+    else if (Date.now() - cherche > 4e4 && $('#attente')) $('#attente').textContent = 'Personne de nouveau pour l\'instant. Tu peux attendre ou revenir plus tard.'
+  } catch (x) { cherche = 0; if (page() === 'salon') dessiner(); throw x }
+}
+function arreter() { if (cherche) { cherche = 0; rpc('arreter_recherche').catch(() => {}) } }
+
+async function majConv() {
+  const id = convId(), l = ++lecture, d = await rpc('lire_conversation', { p_id: id })
+  if (l !== lecture || page() !== 'conv' || convId() !== id) return
+  const change = !conv || !d || conv.id !== d.id || conv.etape !== d.etape || conv.fin !== d.fin
+  if (!d) $('#toast').hidden = true
+  if (d && conv?.id === d.id && d.etape > conv.etape) toast(d.etape === 3 ? 'Vous êtes d\'accord tous les deux : la conversation est permanente.' : `Vous êtes d'accord tous les deux : ${ETAPES[d.etape][0]} de plus.`)
+  caler(d); conv = d || false
+  if (change) dessiner(); else messages()
+}
+function messages() {
+  const z = $('#fil'); if (!z || !conv) return
+  const bas = !z.dataset.vu || z.scrollHeight - z.scrollTop - z.clientHeight < 120; z.dataset.vu = 1
+  z.innerHTML = `<p class="note">${conv.etape === 3 ? 'Conversation permanente. Chacun peut la quitter à tout moment.' : `Vous avez ${ETAPES[conv.etape][0]}. Le temps continue même si tu fermes l'application.`}</p>` + conv.messages.map(m => `<p class="m ${m.moi ? 'moi_' : ''}">${esc(m.texte)}</p>`).join('')
+  if (bas) z.scrollTop = 1e9
+  tic()
+}
+// Affichage du temps. Le serveur, lui, refuse tout message après la fin.
+function tic() {
+  document.querySelectorAll('[data-fin]').forEach(e => { e.textContent = duree(new Date(e.dataset.fin) - Date.now() - decalage) })
+  const z = $('#accord'); if (page() !== 'conv' || !conv || !z || conv.etape === 3) return
+  const r = reste(conv), [, total, avant] = ETAPES[conv.etape]
+  $('#jauge').style.width = Math.max(0, Math.min(100, 100 * r / total)) + '%'
+  if (r <= 0) { if (!conv.close) { conv.close = 1; setTimeout(() => lancer(majConv, $('#view')), 700) } return }
+  const cle = r <= avant ? 'q' + conv.mon_accord : ''
+  if (z.dataset.k === cle) return
+  z.dataset.k = cle
+  z.innerHTML = !cle ? '' : conv.mon_accord == null ? `<b>${conv.etape === 2 ? 'Rendre cette conversation permanente ?' : `Continuer pendant ${ETAPES[conv.etape + 1][0]} ?`}</b><div><button data-a="decider:1">Continuer</button><button class="n" data-a="decider:">M'arrêter là</button></div>`
+    : conv.mon_accord ? '<span>Ton choix est noté. Si l\'autre est aussi d\'accord, la conversation continue.</span>' : '<span>La conversation s\'arrêtera à la fin du temps.</span><div><button class="n" data-a="decider:1">Finalement, continuer</button></div>'
+  if ($('#fil')) $('#fil').scrollTop = 1e9
 }
 
 async function rpc(f, args) {
@@ -58,10 +124,20 @@ const puces = () => `<div class="chips">${Object.entries(SUJETS).map(([k, v]) =>
 
 const points = (id, moi_, qui) => `<button class="ic" data-a="options:${id}:${moi_ ? 1 : ''}" aria-label="Options pour le texte de ${esc(qui)}"><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></button>`
 const carte = (t, seule) => `<article class="th ${t.sujet}"><div class="who">${motif(t.surnom, 36)}<span>${esc(t.surnom)}<br><i>${SUJETS[t.sujet]}, ${quand(t.cree_le)}</i></span>${points(t.id, t.a_moi, t.surnom)}</div><p class="big">${esc(t.texte)}</p>${seule ? '' : `<button data-a="go:pensee-${t.id}">Lire et répondre</button>`}</article>`
-const onglets = p => `<nav aria-label="Principal">${[['mur', 'Mur', 'M4 5h16M4 12h16M4 19h10'], ['profil', 'Profil', 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1-4 4-6 8-6s7 2 8 6']].map(([k, n, d]) => `<button data-a="go:${k}" ${p === k ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>${n}</button>`).join('')}</nav>`
+const onglets = p => `<nav aria-label="Principal">${[['mur', 'Mur', 'M4 5h16M4 12h16M4 19h10'], ['salon', 'Salon', 'M12 3a9 9 0 1 0 9 9M12 8a4 4 0 1 0 4 4M17 3l4 4M21 3l-4 4'], ['conversations', 'Conversations', 'M4 5h16v11H10l-5 4v-4H4z'], ['profil', 'Profil', 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1-4 4-6 8-6s7 2 8 6']].map(([k, n, d]) => `<button data-a="go:${k}" class="${k === 'conversations' && nouveau ? 'neuf' : ''}" ${p === k ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>${n}</button>`).join('')}</nav>`
 
 const V = {
   mur: () => `<header class="top"><h1>Le mur</h1><button class="ic" data-a="actualiser" aria-label="Actualiser"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7L20 8.500M20 4v4.500h-4.500"/></svg></button><button class="go" data-a="go:ecrire">Écrire</button></header><div class="chips file">${[['', 'Pour moi'], ['tout', 'Tout'], ...Object.entries(SUJETS)].map(([k, v]) => `<button class="chip" data-a="filtre:${k}" aria-pressed="${filtre === k}">${v}</button>`).join('')}</div><div class="scr">${err}${!liste ? '<p class="pad">Chargement…</p>' : liste.map(t => carte(t)).join('') || '<div class="pad"><h2>Rien ici pour le moment</h2><p>Écris la première pensée, ou regarde tous les sujets.</p></div>'}${liste && suite ? '<div class="pad"><button class="alt" data-a="plus">Voir plus</button></div>' : ''}</div>`,
+  salon: () => cherche ? `<div class="salon" role="status"><div class="tourne">${motif('Ndop', 190)}</div><h1>On cherche quelqu'un</h1><p id="attente">Garde l'application ouverte. Rappel : ne donne ni numéro, ni compte, ni adresse.</p><button class="txt" data-a="annuler">Annuler</button></div>`
+    : `<div class="salon">${motif('Ndop', 190)}<h1>Cinq minutes avec quelqu'un</h1><p>Une personne au hasard. Vous continuez seulement si vous le voulez tous les deux.</p>${err}<button class="go" data-a="commencer">Commencer une conversation</button></div>`,
+  conversations: () => {
+    const rang = c => `<button class="rang" data-a="go:conv-${c.id}">${motif(c.surnom, 46)}<span><b>${esc(c.surnom)}</b><small>${c.nouveau ? '<strong>Nouveau message</strong>' : esc(c.apercu || 'Aucun message')}</small></span>${c.fin ? `<small data-fin="${esc(c.fin)}">${duree(reste(c))}</small>` : ''}</button>`
+    const a = (convs || []).filter(c => c.etape < 3), b = (convs || []).filter(c => c.etape === 3)
+    return `<header class="top"><h1>Conversations</h1></header><div class="scr">${err}${!convs ? '<p class="pad">Chargement…</p>' : `<h3 class="t">En cours</h3>${a.map(rang).join('') || '<p class="t"><small>Aucune. Va au salon pour en commencer une.</small></p>'}<h3 class="t">Permanentes</h3>${b.map(rang).join('') || '<p class="t"><small>Elles apparaissent quand vous choisissez tous les deux de continuer jusqu\'au bout.</small></p>'}`}</div>`
+  },
+  conv: () => conv === null ? `${retour('Conversation', 'conversations')}${err}<p class="pad">Chargement…</p>`
+    : !conv ? `<div class="salon">${motif('Écho', 190)}<h1>Conversation terminée</h1><p>Elle a disparu pour vous deux, et vous ne serez plus associés.</p><button class="go" data-a="go:salon">Rencontrer quelqu'un d'autre</button><button class="txt" data-a="go:mur">Retour au mur</button></div>`
+    : `<header class="top"><button class="ic" data-a="go:conversations" aria-label="Retour"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>${motif(conv.surnom, 36)}<h2>${esc(conv.surnom)}</h2>${conv.fin ? `<span class="temps" role="timer" data-fin="${esc(conv.fin)}"></span>` : ''}<button class="ic" data-a="menuConv" aria-label="Options"><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></button></header>${conv.fin ? '<div class="piste"><i id="jauge"></i></div>' : ''}<div class="scr" id="fil" aria-live="polite"></div><div id="accord"></div><form class="bar" data-f="message">${err}<textarea id="d-message" rows="1" maxlength="500" placeholder="Ton message" aria-label="Ton message" required>${esc(brouillon.message || '')}</textarea><button class="go">Envoyer</button></form>`,
   ecrire: () => `${retour('Une pensée', 'mur')}<form class="scr pad" data-f="publier"><div><label for="d-pensee">Qu'est-ce que tu penses vraiment ?</label><textarea id="d-pensee" rows="6" maxlength="280" required>${esc(brouillon.pensee || '')}</textarea></div><b>Sujet</b><div class="chips">${Object.entries(SUJETS).map(([k, v]) => `<button type="button" class="chip" data-a="sujetEcrit:${k}" aria-pressed="${(sujetEcrit || moi.sujets[0]) === k}">${v}</button>`).join('')}</div>${err}<button class="go">Publier</button><small>Trois pensées par jour au plus. N'écris rien qui permette de te reconnaître.</small></form>`,
   pensee: () => fil === null ? `${retour('Pensée', 'mur')}${err}<p class="pad">Chargement…</p>` : !fil ? `${retour('Pensée', 'mur')}<p class="pad">Cette pensée n'existe plus, ou tu l'as masquée.</p>` : `${retour('Pensée', 'mur')}<div class="scr">${carte(fil, 1)}${fil.reponses.map(r => `<div class="re">${motif(r.surnom, 36)}<div><b>${esc(r.surnom)}</b><p>${esc(r.texte)}</p></div>${points(r.id, r.a_moi, r.surnom)}</div>`).join('') || '<p class="pad"><small>Pas encore de réponse.</small></p>'}</div><form class="bar" data-f="repondre">${err}<textarea id="d-reponse" rows="2" maxlength="280" placeholder="Répondre" aria-label="Répondre" required>${esc(brouillon.reponse || '')}</textarea><button class="go">Envoyer</button></form>`,
   accueil: () => `<div class="scr"><div class="hero">${['Lanterne', 'Tison', 'Papaye', 'Kora_libre', 'Harmattan', 'Ndop', 'Sept_collines', 'Ombre', 'Braise', 'Sable', 'Rivage', 'Écho'].map(n => motif(n, 100)).join('')}</div><div class="pad"><h1>Anonymous</h1><p>Découvre les gens par ce qu'ils pensent. Pas de photo, pas d'abonnés, pas de chiffres.</p><button class="go" data-a="go:inscription">Créer un surnom</button><button class="alt" data-a="go:connexion">J'ai déjà un surnom</button></div></div>`,
@@ -79,13 +155,20 @@ function page() { // la page demandée, corrigée selon l'état du compte
   if (!moi) return PUBLIC.includes(p) ? p : 'accueil'
   if (!moi.sujets.length) return 'sujets'
   const n = p.split('-')[0]
-  return ['ecrire', 'pensee', 'profil'].includes(n) ? n : 'mur'
+  return ['ecrire', 'pensee', 'salon', 'conversations', 'conv', 'profil'].includes(n) ? n : 'mur'
 }
-function dessiner() { const p = page(); $('#view').innerHTML = sb ? V[p]() + (['mur', 'profil'].includes(p) ? onglets(p) : '') : '<div class="pad"><h1>Configuration absente</h1><p>Renseigne l\'adresse et la clé publique du projet dans config.js.</p></div>' }
+function dessiner() { const p = page(); $('#view').innerHTML = sb ? V[p]() + (['mur', 'salon', 'conversations', 'profil'].includes(p) ? onglets(p) : '') : '<div class="pad"><h1>Configuration absente</h1><p>Renseigne l\'adresse et la clé publique du projet dans config.js.</p></div>'; if (sb && p === 'conv') messages() }
 // Dessine l'écran demandé, puis charge ses données.
 async function ouvrir() {
   const p = page()
-  if (p === 'mur') {
+  if (p !== 'salon') arreter()
+  if (p === 'conv') {
+    if (conv?.id !== convId()) { conv = null; brouillon.message = '' }
+    dessiner(); await majConv()
+  } else if (p === 'conversations') {
+    if (!convs) dessiner()
+    await voirNouveaux(); if (page() === p) dessiner()
+  } else if (p === 'mur') {
     if (Date.now() - murLe > 3e5) liste = null
     if (!liste) { murY = 0; dessiner(); await chargerMur() }
     if (page() === 'mur') { dessiner(); $('.scr').scrollTop = murY }
@@ -118,6 +201,11 @@ const A = {
   copier() { return navigator.clipboard.writeText(code).then(() => toast('Code copié.'), () => toast('Copie impossible. Note le code à la main.')) },
   note() { code = ''; if (moi) aller('mur'); else aller('connexion') },
   filtre(k) { filtre = k; liste = null; const x = $('.file').scrollLeft; const p = ouvrir(); $('.file').scrollLeft = x; return p.then(() => { if ($('.file')) $('.file').scrollLeft = x }) },
+  async commencer() { cherche = Date.now(); dessiner(); await chercher() },
+  annuler() { arreter(); dessiner() },
+  async decider(v) { const id = conv.id; await rpc('decider', { p_id: id, p_oui: !!v }); await majConv(); if (conv) tic() },
+  menuConv() { feuille(`<div class="in"><h2>Quitter cette conversation ?</h2><p>Elle disparaîtra pour vous deux et vous ne serez plus associés.</p>${err}<button class="go" data-a="quitter">Quitter</button><button class="txt" data-a="fermer">Annuler</button></div>`) },
+  async quitter() { await rpc('quitter', { p_id: conv.id }); A.fermer(); await majConv() },
   actualiser() { liste = null; return ouvrir() },
   async plus() { const y = $('.scr').scrollTop; await chargerMur(num + 1); if (page() === 'mur') { dessiner(); $('.scr').scrollTop = y } },
   sujetEcrit(k) { sujetEcrit = k; const y = $('.scr').scrollTop; dessiner(); $('.scr').scrollTop = y },
@@ -125,10 +213,10 @@ const A = {
   async supprimer(id) { await rpc('supprimer', { p_id: id }); A.fermer(); toast('Texte supprimé.'); await retirer(id) },
   async masquer(id) { await rpc('masquer', { p_id: id }); A.fermer(); toast('Texte masqué.', 'Annuler', async () => { await rpc('masquer', { p_id: id, p_actif: false }); liste = null; await ouvrir() }); await retirer(id) },
   motifs(id) { feuille(`<form data-f="signaler" data-id="${id}"><h2>Que se passe-t-il ?</h2>${Object.entries(MOTIFS).map(([k, v]) => `<label class="check"><input type="radio" name="motif" id="m-${k}" value="${k}" required>${v}</label>`).join('')}<small>Une copie du texte est envoyée à la modération. L'autre personne n'est pas prévenue, et tu ne verras plus ce texte.</small>${err}<button class="go">Envoyer le signalement</button><button type="button" class="txt" data-a="fermer">Annuler</button></form>`) },
-  async sortir() { await sb.auth.signOut({ scope: 'local' }); moi = liste = fil = null; brouillon = {}; aller('accueil') },
+  async sortir() { arreter(); await sb.removeAllChannels(); await sb.auth.signOut({ scope: 'local' }); moi = liste = fil = convs = conv = null; nouveau = false; brouillon = {}; aller('accueil') },
   verif(a) {
     const s = a === 'suppression'
-    feuille(`<form data-f="${a}"><h2>${s ? 'Supprimer ton compte ?' : 'Nouveau code de secours'}</h2><p>${s ? 'Ton surnom et tout ce que tu as écrit seront effacés, sauf les copies jointes à un signalement. C\'est définitif.' : 'L\'ancien code ne fonctionnera plus.'}</p>${mdp('Ton mot de passe', 'current-password')}${err}<button class="go">${s ? 'Supprimer définitivement' : 'Créer le code'}</button><button type="button" class="txt" data-a="fermer">Annuler</button></form>`)
+    feuille(`<form data-f="${a}"><h2>${s ? 'Supprimer ton compte ?' : 'Nouveau code de secours'}</h2><p>${s ? 'Ton surnom et tout ce que tu as écrit seront effacés, sauf les copies jointes à un signalement. Tes conversations s\'arrêtent et disparaissent sous 24 heures. C\'est définitif.' : 'L\'ancien code ne fonctionnera plus.'}</p>${mdp('Ton mot de passe', 'current-password')}${err}<button class="go">${s ? 'Supprimer définitivement' : 'Créer le code'}</button><button type="button" class="txt" data-a="fermer">Annuler</button></form>`)
   },
   fermer() { $('#dlg').close() },
 }
@@ -148,6 +236,11 @@ const F = {
   },
   async publier() { await rpc('publier', { p_sujet: sujetEcrit || moi.sujets[0], p_texte: $('#d-pensee').value }); brouillon.pensee = ''; liste = null; aller('mur'); toast('Pensée publiée.') },
   async repondre() { await rpc('repondre', { p_pensee: fil.id, p_texte: $('#d-reponse').value }); brouillon.reponse = $('#d-reponse').value = ''; await ouvrir(); $('.scr').scrollTop = 1e9 },
+  async message() {
+    const i = $('#d-message'), id = conv.id
+    try { await rpc('ecrire', { p_id: id, p_texte: i.value }) } catch (x) { if (/terminée/.test(x.message)) return majConv(); throw x }
+    brouillon.message = i.value = ''; await majConv(); if (conv) { $('#fil').scrollTop = 1e9; $('#d-message').focus() }
+  },
   async signaler(f) { const id = f.dataset.id; await rpc('signaler', { p_id: id, p_motif: new FormData(f).get('motif') }); A.fermer(); toast('Signalement envoyé. Merci.'); await retirer(id) },
   async nouveau_code() { const r = await compte('nouveau_code', { mot_de_passe: $('#dlg #pw').value }); A.fermer(); code = r.code; dessiner() },
   async suppression() { await compte('suppression', { mot_de_passe: $('#dlg #pw').value }); A.fermer(); await A.sortir(); toast('Compte supprimé.') },
@@ -161,6 +254,12 @@ async function lancer(fn, zone, bouton) {
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b) return; const [a, ...r] = b.dataset.a.split(':'); lancer(() => A[a](...r), b.closest('dialog') || $('#view'), b) })
 document.addEventListener('submit', e => { e.preventDefault(); const b = e.target.querySelector('.go'); if (!b.disabled) lancer(() => F[e.target.dataset.f](e.target), e.target, b) })
 document.addEventListener('input', e => { if (e.target.id.startsWith('d-')) brouillon[e.target.id.slice(2)] = e.target.value })
+document.addEventListener('mousedown', e => { if (e.target.closest('.bar .go')) e.preventDefault() }) // garde le clavier ouvert
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target.id === 'd-message' && matchMedia('(hover:hover)').matches) { e.preventDefault(); e.target.form.requestSubmit() } })
+// Secours si le temps réel est coupé, et reprise au retour dans l'application.
+const relire = () => { if (!moi || document.hidden) return; const p = page(); if (p === 'conv' && conv) majConv().catch(() => {}); else if (p === 'conversations') lancer(ouvrir, $('#view')) }
+setInterval(tic, 500); setInterval(relire, 1e4); document.addEventListener('visibilitychange', relire)
+setInterval(() => { if (cherche && !document.hidden) lancer(chercher, $('#view')) }, 4e3)
 document.addEventListener('scroll', e => { if (page() === 'mur' && liste && e.target.className === 'scr') murY = e.target.scrollTop }, true)
 addEventListener('hashchange', () => { if ($('#dlg').open) $('#dlg').close(); route() })
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {})

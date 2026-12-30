@@ -10,7 +10,7 @@ Réseau social anonyme entre utilisateurs, sans aucun chiffre visible. Applicati
 
 1. Comptes : fait
 2. Mur des pensées : fait
-3. Conversation aléatoire
+3. Conversation aléatoire : fait
 4. Protection et modération
 
 ## Mise en ligne
