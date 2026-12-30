@@ -1,4 +1,5 @@
-{
+(() => { // une fonction, pas un simple bloc : l'ancien Safari perd les constantes d'un bloc
+'use strict'
 const $ = s => document.querySelector(s), esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt() + ';')
 const SUJETS = { sport: 'Sport', politique: 'Politique', humour: 'Humour', musique: 'Musique', relations: 'Relations', travail: 'Travail', croyances: 'Croyances' }
 const LIENS = '<small class="liens"><a href="conditions.html" target="_blank">Conditions d\'utilisation</a> · <a href="confidentialite.html" target="_blank">Confidentialité</a> · <a href="protection-mineurs.html" target="_blank">Protection des mineurs</a></small>'
@@ -67,13 +68,14 @@ async function chercher() {
 }
 function arreter() { if (cherche) { cherche = 0; if (moi) rpc('arreter_recherche').catch(() => {}) } }
 
+const dernierId = c => c.messages.length ? c.messages[c.messages.length - 1].id : 0
 async function majConv() {
   const id = convId(), l = ++lecture, d = await rpc('lire_conversation', { p_id: id })
   if (l !== lecture || page() !== 'conv' || convId() !== id) return
   const change = !conv || !d || conv.id !== d.id || conv.etape !== d.etape || conv.fin !== d.fin
   if (!d) $('#toast').hidden = true
   if (d && conv?.id === d.id && d.etape > conv.etape) toast(d.etape === 3 ? 'Vous êtes d\'accord tous les deux : la conversation est permanente.' : `Vous êtes d'accord tous les deux : ${ETAPES[d.etape][0]} de plus.`)
-  if (change || d.messages.at(-1)?.id !== conv.messages.at(-1)?.id) bouge = Date.now()
+  if (change || dernierId(d) !== dernierId(conv)) bouge = Date.now()
   caler(d); conv = d || false
   if (change) dessiner(); else messages()
 }
@@ -117,7 +119,7 @@ function motif(n, size) {
 const img = (n, c = '') => `<img src="img/${n}.webp" alt="" class="${c}" width="800" height="980">`
 // Chaque sujet a deux images ; la pensée garde toujours la même.
 const illustration = t => t.sujet + (parseInt(t.id.slice(-1), 16) % 2 ? '2' : '')
-const affiche = (n, corps, vers) => `<div class="affiche">${img(n, 'fond')}${vers === undefined ? '' : `<button class="ic rond" data-a="go:${vers}" aria-label="Retour"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>`}${corps}</div>`
+const affiche = (n, corps, vers) => `<div class="affiche${corps.startsWith('<form') ? ' courte' : ''}">${img(n, 'fond')}${vers === undefined ? '' : `<button class="ic rond" data-a="go:${vers}" aria-label="Retour"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>`}${corps}</div>`
 const retour = (t, vers = 'accueil') => `<header class="top"><button class="ic" data-a="go:${vers}" aria-label="Retour"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2>${t}</h2></header>`
 const surnom = '<div><label for="nick">Surnom</label><input id="nick" maxlength="20" autocomplete="username" autocapitalize="none" spellcheck="false" required></div>'
 const mdp = (t, a) => `<div><label for="pw">${t}</label><input id="pw" type="password" autocomplete="${a}" minlength="8" maxlength="72" required></div>`
@@ -167,7 +169,7 @@ function page() { // la page demandée, corrigée selon l'état du compte
   const n = p.split('-')[0]
   return ['ecrire', 'pensee', 'salon', 'conversations', 'conv', 'profil', 'bloques'].includes(n) || n === 'moderation' && moi.role === 'moderateur' ? n : 'mur'
 }
-function dessiner() { const p = page(); $('#view').innerHTML = V[p]() + (['mur', 'salon', 'conversations', 'profil'].includes(p) ? onglets(p) : ''); if (p === 'conv') messages() }
+function dessiner() { const p = page(); $('#view').innerHTML = V[p]() + (['mur', 'salon', 'conversations', 'profil'].includes(p) ? onglets(p) : ''); $('#view').classList.toggle('barre', !!$('#view nav')); if (p === 'conv') messages() }
 // Dessine l'écran demandé, puis charge ses données.
 async function ouvrir() {
   const p = page()
@@ -200,6 +202,12 @@ function toast(t, bouton, fn) {
   const e = $('#toast'); e.innerHTML = `<span>${esc(t)}</span>${bouton ? `<button>${bouton}</button>` : ''}`
   if (bouton) e.querySelector('button').onclick = () => { e.hidden = true; lancer(fn, e) }
   e.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => e.hidden = true, 6000)
+}
+// Avant iOS 15.4, les fenêtres <dialog> n'existent pas : on les imite.
+if (!$('#dlg').showModal) {
+  const d = $('#dlg'); d.className = 'imite'
+  d.showModal = () => { d.open = true; d.setAttribute('open', '') }
+  d.close = () => { d.open = false; d.removeAttribute('open') }
 }
 function feuille(html) { $('#dlg').innerHTML = html; if (!$('#dlg').open) $('#dlg').showModal() }
 // Après un masquage ou une suppression : quitte la pensée si c'est elle, sinon recharge l'écran.
@@ -244,6 +252,8 @@ const A = {
   async avis() {
     if (avis) { const adresse = avis.endpoint; await couperAvis(); await rpc('desabonner', { adresse }); dessiner(); return toast('Notifications désactivées.') }
     if (!avisPossible()) {
+      const ios = /iP(?:hone|ad|od).*? OS (\d+)_(\d+)/.exec(navigator.userAgent)
+      if (ios && +ios[1] + ios[2] / 100 < 16.04) throw Error('Sur iPhone, les notifications demandent iOS 16.4 ou plus récent. Regarde si une mise à jour existe dans Réglages, Général.')
       if (/iPhone|iPad|iPod/.test(navigator.userAgent) && !installee()) return feuille('<div class="in"><h2>Installe d\'abord l\'application</h2><p>Sur iPhone, les notifications marchent seulement quand Anonymous est sur l\'écran d\'accueil. Installe-la, ouvre-la depuis son icône, puis reviens ici.</p><button class="go" data-a="installer">Comment l\'installer</button><button class="txt" data-a="fermer">Plus tard</button></div>')
       throw Error('Ce navigateur ne permet pas les notifications.')
     }
@@ -317,4 +327,4 @@ addEventListener('hashchange', () => { if ($('#dlg').open) $('#dlg').close(); ro
 if ('serviceWorker' in navigator) { navigator.serviceWorker.register('sw.js').catch(() => {}); navigator.serviceWorker.addEventListener('message', () => relire(true)) }
 async function demarrer() { try { await charger(); panne = '' } catch (x) { panne = x.message } await route() }
 demarrer()
-}
+})()
