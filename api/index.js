@@ -66,9 +66,10 @@ const COMPTE = {
     if (g.nom) throw new Refus('Ce surnom ressemble à un vrai nom. Choisis-en un qui ne dit pas qui tu es.')
     const mdp = motDePasse(a.mot_de_passe)
     if (a.majeur !== true) throw new Refus('Il faut avoir 18 ans ou plus.')
-    await limite(ip, 'essai', 30, 3600, HEURE)
+    await limite(ip, 'essai', 150, 3600, HEURE)
     if (await parSurnom(surnom)) throw new Refus('Ce surnom est déjà pris.', 409)
-    await limite(ip, 'inscription', 3, JOUR, 'Trop de comptes créés depuis cette connexion. Réessaie demain.')
+    // 50 pendant le test : un Wi-Fi ou un opérateur donne la même adresse à beaucoup de monde. À remettre à 3 ensuite.
+    await limite(ip, 'inscription', 50, JOUR, 'Trop de comptes créés depuis cette connexion. Réessaie demain.')
     await limite('tous', 'inscription', 200, 3600, 'Beaucoup d\'inscriptions en ce moment. Réessaie plus tard.')
     const code = nouveauCode()
     try {
