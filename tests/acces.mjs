@@ -97,6 +97,10 @@ const voit = async (j, id, s = null) => (await rpc('mur', { p_sujet: s }, j)).d.
 r = await voit(A2, pb); ok('A lit la pensée, texte nettoyé', r?.texte === '<b>Pensée</b> de B ' + n && r.a_moi === false, r)
 ok('ni compteur ni identifiant de compte dans le mur', Object.keys(r).sort().join() === 'a_moi,cree_le,id,sujet,surnom,texte' && !JSON.stringify(r).includes(idb), r)
 ok('C (musique) ne la voit pas dans ses sujets', !await voit(C, pb)); ok('C la voit dans « tout »', await voit(C, pb, 'tout')); ok('B voit la sienne comme à lui', (await voit(B, pb))?.a_moi)
+{ const [{ id }] = await sql("insert into pensees (auteur, sujet, texte) values ($1, 'sexe', 'intime') returning id", idb)
+  ok('« Sexe » absent de « tout » sans l\'avoir choisi', !await voit(C, id, 'tout') && !await voit(C, id)); ok('visible par le filtre « Sexe » et par son auteur', await voit(C, id, 'sexe') && await voit(B, id, 'tout'))
+  await rpc('choisir_sujets', { p_sujets: ['sexe'] }, C); ok('visible dans « tout » une fois choisi', await voit(C, id, 'tout') && await voit(C, id) && await voit(C, pb, 'tout'))
+  await rpc('choisir_sujets', { p_sujets: ['musique'] }, C); ok('de nouveau absent une fois retiré', !await voit(C, id, 'tout')); await sql('delete from pensees where id = $1', id) }
 r = await rpc('repondre', { p_pensee: pb, p_texte: 'Réponse de A' }, A2); ok('A répond', r.s < 300, r)
 await rpc('repondre', { p_pensee: pb, p_texte: 'Réponse de C' }, C)
 const fil = async j => (await rpc('lire_pensee', { p_id: pb }, j)).d
