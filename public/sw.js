@@ -1,13 +1,10 @@
 // Réseau d'abord ; la copie locale sert hors connexion ou si le réseau est trop lent. Aucune donnée de compte n'est gardée ici.
-const C = 'version-locale', F = ['./', 'style.css', 'app.js', 'secours.js', 'manifest.json', 'figtree.woff2', 'archivo.woff2', 'img/accueil.webp', 'img/porte.webp', 'img/fil.webp', 'icone-192.png']
-// La nouvelle version est rangée en entier avant de servir, avec les images déjà vues sur cet appareil.
-const frais = f => new Request(f, { cache: 'no-cache' })
+const C = 'version-locale', F = ['./', 'style.css', 'app.js', 'secours.js', 'manifest.json', 'figtree.woff2', 'archivo.woff2', 'icone-192.png']
+// La nouvelle version est rangée en entier avant de servir.
 addEventListener('install', e => e.waitUntil((async () => {
-  const c = await caches.open(C); await c.addAll(F.map(frais))
+  const c = await caches.open(C); await c.addAll(F.map(f => new Request(f, { cache: 'no-cache' })))
   // Mise en ligne encore en cours : les fichiers ne vont pas ensemble, on réessaiera au prochain contrôle.
   if (!(await (await c.match('app.js')).text()).includes(C)) throw Error('version incomplète')
-  const vues = (await Promise.all((await caches.keys()).filter(k => k !== C).map(async k => (await (await caches.open(k)).keys()).map(r => r.url)))).flat()
-  await Promise.all([...new Set(vues)].filter(u => u.endsWith('.webp')).map(async u => { if (!await c.match(u)) await c.add(frais(u)).catch(() => {}) }))
   await skipWaiting()
 })()))
 addEventListener('activate', e => e.waitUntil(caches.keys().then(l => Promise.all(l.filter(k => k !== C).map(k => caches.delete(k)))).then(() => clients.claim())))

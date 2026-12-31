@@ -51,7 +51,7 @@ Réservé aux personnes de 18 ans ou plus. Les insultes, les demandes d'argent e
 
 **Sécurité des données**
 
-- Données collectées : surnom, pensées et réponses, messages de l'application, sujets choisis (qui peuvent révéler des opinions politiques ou religieuses, facultatifs), empreinte de l'adresse IP contre les abus.
+- Données collectées : surnom, pensées et réponses, messages de l'application, sujets choisis (qui peuvent révéler des opinions politiques ou religieuses, la vie sexuelle ou la santé, facultatifs), empreinte de l'adresse IP contre les abus.
 - Partage avec d'autres sociétés : non, sauf les hébergeurs Vercel et Neon, qui travaillent pour le service.
 - Chiffrement pendant le transport : oui. Pas de chiffrement de bout en bout.
 - Suppression possible : oui.

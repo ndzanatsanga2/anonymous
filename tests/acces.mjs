@@ -49,7 +49,7 @@ const TABLES = (await sql("select relname, relrowsecurity from pg_class where re
 for (const { relname: t, relrowsecurity: rls } of TABLES) { ok(`table ${t} : lecture et écriture directes refusées`, await direct(`select * from public.${t}`) && await direct(`delete from public.${t}`)); if (t !== 'migrations') ok(`table ${t} : RLS active`, rls) }
 const OUVERTES = 'a_traiter,accepter_conditions,arreter_recherche,avertissement_lu,bloquer,chercher,choisir_sujets,conversations_finies,debloquer,decider,ecrire,lever_suspension,lire_conversation,lire_pensee,masquer,mes_blocages,mes_conversations,moi,mur,publier,quitter,repondre,signaler,supprimer,suspendus,traiter'
 r = (await sql("select distinct proname from pg_proc where pronamespace = 'public'::regnamespace and has_function_privilege('appli', oid, 'execute') order by 1")).map(x => x.proname).join(); ok('seules les fonctions prévues sont ouvertes', r === OUVERTES, r)
-for (const g of ['limiter', 'creer_compte', 'menage', 'constructor', 'pg_sleep', 'a_prevenir', 'masquer_noms', 'genre_nom', 'reponse_directe', 'masquer_contacts', 'mur; drop table x']) { r = await rpc(g, {}, B); ok(`fonction ${g} inaccessible`, r.s === 404, r) }
+for (const g of ['limiter', 'creer_compte', 'menage', 'constructor', 'pg_sleep', 'a_prevenir', 'sujets_connus', 'masquer_noms', 'genre_nom', 'reponse_directe', 'masquer_contacts', 'mur; drop table x']) { r = await rpc(g, {}, B); ok(`fonction ${g} inaccessible`, r.s === 404, r) }
 // Notifications
 const app = (h, x = {}) => ({ adresse: h, p256dh: 'B'.repeat(87), auth: 'a'.repeat(22), ...x }), F = 'https://fcm.googleapis.com/fcm/send/' + n
 r = await rpc('abonner', app(F)); ok('abonnement sans compte refusé', r.s === 401, r)
@@ -68,6 +68,9 @@ r = await rpc('choisir_sujets', { p_sujets: ['sport', 'humour', 'sport'] }, B); 
 r = await rpc('moi', {}, B); ok('sujets enregistrés sans doublon', r.d.sujets.length === 2, r)
 r = await rpc('moi', {}, A); ok('sujets de A inchangés', r.d.sujets.length === 0, r)
 for (const s of [[], ['inconnu']]) { r = await rpc('choisir_sujets', { p_sujets: s }, B); ok('sujets refusés : ' + JSON.stringify(s), r.s >= 400, r) }
+{ const { readFileSync } = await import('node:fs'), R = new URL('../public/', import.meta.url), bloc = readFileSync(new URL('app.js', R), 'utf8').match(/const SUJETS = \{([^}]*)\}/)[1], l = [...bloc.matchAll(/(\w+): '/g)].map(m => m[1])
+  const [{ s }] = await sql('select sujets_connus() as s'); ok('mêmes sujets dans la base et dans l\'application', l.join() === s.join() && l.length === 28, { l, s })
+  r = await rpc('choisir_sujets', { p_sujets: l }, B); ok('tous les sujets acceptés', r.s < 300, r); await rpc('choisir_sujets', { p_sujets: ['sport', 'humour'] }, B) }
 r = await rpc('choisir_sujets', { p_sujets: ['sport'] }); ok('sujets refusés à un visiteur', r.s >= 400, r)
 
 // Code de secours
