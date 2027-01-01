@@ -109,3 +109,4 @@ ol{margin:0;padding-left:22px;display:grid;gap:8px}
 .rang>.lune{flex:none}.lune{display:grid;place-items:center;width:46px;height:46px;background:#2a2060;color:#fbf5ee}.lune svg{width:24px;height:24px;fill:currentColor}
 .rang.large{width:100%;margin:0 0 8px;color:var(--ink)}.salon h2{margin-top:14px}.options{display:grid;gap:8px}
 .apercu{max-height:46vh;margin:auto;border-radius:18px}.bouton{display:grid;place-items:center;min-height:46px;border-radius:30px;padding:9px 18px;font-weight:600;color:inherit;text-decoration:none}
+#ici{width:100%;padding:0 6px;overflow-wrap:anywhere}#ici b{color:var(--ink)}
