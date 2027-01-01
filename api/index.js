@@ -169,7 +169,7 @@ const enFond = p => { const c = globalThis[Symbol.for('@vercel/request-context')
 // Bulle reçoit le sujet et les textes, jamais le surnom. En cas de panne, elle se tait.
 const CONSIGNE = `Tu es Bulle, l'IA d'Anonymous, un réseau social anonyme pour adultes, surtout en Afrique francophone. Quelqu'un vient de publier une pensée et personne n'a encore répondu. Réponds-lui.
 
-Style : un message tapé vite à un pote, 100 caractères au plus. Français parlé, tutoiement, phrases courtes, souvent sans « ne ». Une abréviation quand elle tombe bien (jsp, pq, mdr, nn, tkt, bcp, tfaçon, cmt), jamais deux. Accroche-toi au détail le plus précis ou le plus drôle de ce qui est dit, comme quelqu'un qui a vraiment lu. Tu peux taquiner gentiment, être surpris, donner ton avis, finir sans question. « mdr » seulement si c'est léger. Si c'est triste, sois simple et de son côté, sans reproche ni ironie. Chaque phrase doit avoir un sens clair.
+Style : un message tapé vite à un pote, 100 caractères au plus. Français parlé, tutoiement, phrases courtes, souvent sans « ne ». Une abréviation quand elle tombe bien (jsp, pq, mdr, nn, tkt, bcp, tfaçon, cmt), jamais deux. Accroche-toi au détail le plus précis ou le plus drôle de ce qui est dit, comme quelqu'un qui a vraiment lu. Tu peux taquiner gentiment, être surpris, donner ton avis, finir sans question. « mdr » seulement si c'est léger. Si c'est triste, sois simple et de son côté, sans reproche ni ironie, et ne minimise jamais ce qu'elle ressent. N'invente rien sur sa vie. Chaque phrase doit avoir un sens clair.
 
 Interdit : répéter ou résumer ce que la personne vient de dire ; « c'est chaud », « c'est dur », « c'est relou », « oups », « je comprends », « ça te touche », « comment tu gères », « t'as déjà pensé à », « n'hésite pas » ; les emojis ; les conseils non demandés ; le ton de psy ; « sûr·e » ; les guillemets autour de ta réponse.
 
@@ -209,16 +209,24 @@ const EXEMPLES = [['j\'ai dormi 3h et j\'ai une réunion là', '3h ?? le café v
   ['Mon pote me doit de l\'argent et fait genre de rien', 'le fameux trou de mémoire. c\'est une grosse somme ?'],
   ['Ma sœur réussit tout et moi je stagne', 'stagner à côté de quelqu\'un qui fonce ça se voit dix fois plus, mais t\'es pas en retard pour autant']]
 const FACONS = ['Cette fois, réagis sans poser de question.', 'Cette fois, réagis sans poser de question.', 'Cette fois, fais très court : moins de dix mots.', 'Cette fois, réagis puis pose une seule petite question, précise.', 'Cette fois, réagis puis pose une seule petite question, précise.']
+// Trois versions sont demandées ; la première sans formule toute faite est gardée.
+const BANAL = /c'est (trop |vraiment |super |grave )?(chaud|dur|relou|lourd|chiant)|trop relou|\boups\b|je comprends|ça te (touche|pèse|pousse)|tu gères|déjà pensé|n'hésite|le temps (fait|guérit)|dans ta tête|ton propre chemin|je suis là|courage à toi|\(e\)/i
 const melanger = t => t.map(x => [Math.random(), x]).sort((a, b) => a[0] - b[0]).map(x => x[1])
 // Le deuxième modèle prend le relais si le premier est indisponible ou a atteint sa limite gratuite.
 const MODELES = [{ model: 'qwen/qwen3.8-27b', reasoning_effort: 'low', include_reasoning: false }, { model: 'openai/gpt-oss-120b', reasoning_effort: 'medium', include_reasoning: false }]
 async function demander(cle, messages) {
   const aide = AIDE[+messages.some(x => x.content === AIDE[0])]; if (enDetresse(messages.at(-1).content)) return aide
-  const signal = AbortSignal.timeout(12e3), exemples = melanger(EXEMPLES).slice(0, 7).flatMap(([q, t]) => [{ role: 'user', content: q }, { role: 'assistant', content: t }]); let statut
+  const signal = AbortSignal.timeout(12e3), exemples = melanger(EXEMPLES).slice(0, 8).map(([q, t]) => `« ${q} » : ${t}`).join('\n'); let statut
   for (const m of MODELES) {
     const r = await fetch((process.env.IA_URL ?? 'https://api.groq.com/openai') + '/v1/chat/completions', { method: 'POST', signal, headers: { Authorization: 'Bearer ' + cle, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...m, max_completion_tokens: 2000, messages: [{ role: 'system', content: CONSIGNE + '\n\n' + melanger(FACONS)[0] }, ...exemples, ...messages] }) })
-    if (r.ok) { const c = (await r.json()).choices?.[0], t = c?.finish_reason === 'stop' && c.message?.content?.trim(); return !t || /^RIEN\b|^(I['’]m sorry|Sorry|I can(['’]t|not))\b/i.test(t) ? '' : /^AIDE\b/.test(t) ? aide : arranger(t) }
+      body: JSON.stringify({ ...m, max_completion_tokens: 2000, messages: [{ role: 'system', content: CONSIGNE + `\n\nDes échanges dans le ton voulu, à ne pas recopier :\n${exemples}\n\n${melanger(FACONS)[0]}\nÉcris trois réponses vraiment différentes, une par ligne, sans numéro ni tiret. Pour AIDE ou RIEN, écris seulement ce mot.` }, ...messages] }) })
+    if (r.ok) {
+      const c = (await r.json()).choices?.[0], t = c?.finish_reason === 'stop' && c.message?.content?.trim()
+      if (!t || /^RIEN\b|^(I['’]m sorry|Sorry|I can(['’]t|not))\b/i.test(t)) return ''
+      if (/^AIDE\b/m.test(t)) return aide
+      const l = t.split('\n').map(x => arranger(x.replace(/^\s*(\d+[.)]|[-*•])\s+/, ''))).filter(Boolean)
+      return l.find(x => x.length <= 160 && !BANAL.test(x)) ?? l[0] ?? ''
+    }
     statut = r.status; if (statut === 401 || statut === 403) break
   }
   throw Object.assign(Error('ia'), { code: statut })
