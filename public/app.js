@@ -10,6 +10,9 @@ let moi = null, panne = '', code = '', nomCode = '', noms = [], attend = null, r
 let liste = null, suite = false, num = 0, filtre = '', murY = 0, murLe = 0, fil = null, sujetEcrit = '', brouillon = {}
 // jour : question du jour et confessions. mode : ce qu'on écrit. apres : pensée ouverte par un lien partagé, à montrer après la connexion.
 let jour = null, salons = null, mode = 'pensee', vus = [], apres = '', cible = ''
+// ouverts : commentaires dépliés. saut : commentaire à montrer, demandé par une notification (#pensee-…/…).
+let ouverts = [], saut = ''
+const penseeId = () => location.hash.slice(8).split('/')[0]
 const arrivee = () => { const p = apres; apres = ''; return p || 'mur' }
 // Conversations. « decalage » corrige l'horloge du téléphone avec celle du serveur.
 let convs = null, conv = null, decalage = 0, cherche = 0, nouveau = false, finies = [], bloques = null, dossiers = null, exclus = [], lecture = 0, bouge = 0, reluLe = 0
@@ -172,9 +175,19 @@ const hautMur = () => !jour ? '' : filtre === '21h' ? `<div class="banniere"><h2
 // Les réponses à un commentaire se rangent sous lui. Dans un salon, tout reste dans l'ordre, avec un rappel du message visé.
 const visee = r => r.parent && fil.reponses.find(x => x.id === r.parent)
 const racine = r => { for (let p; (p = visee(r)); r = p); return r }
-const reponse = (r, sous) => { const v = visee(r)
-  return `<div class="re${sous ? ' sous' : ''}" id="r-${r.id}">${visage(r, sous ? 30 : 36)}<div><b>${qui(r)}</b>${r.ia ? ' <i class="ia">IA</i>' : r.auteur ? ' <i class="au">Auteur</i>' : ''}${v && (fil.genre === 'salon' || visee(v)) ? `<small class="cite">à ${esc(v.surnom)}${fil.genre === 'salon' ? ` : ${esc(v.texte.slice(0, 70))}${v.texte.length > 70 ? '…' : ''}` : ''}</small>` : ''}<p>${esc(r.texte)}</p><button class="txt rep" data-a="viser:${r.id}" aria-label="Répondre à ${esc(r.surnom)}">Répondre</button></div>${points(r.id, r.a_moi, r.surnom)}</div>` }
-const commentaires = () => fil.genre === 'salon' ? fil.reponses.map(r => reponse(r)).join('') : fil.reponses.filter(r => !visee(r)).map(r => reponse(r) + fil.reponses.filter(x => x !== r && racine(x) === r).map(x => reponse(x, 1)).join('')).join('')
+const ecrits = n => `${n} réponse${n > 1 ? 's' : ''}`
+// « n » : nombre de réponses rangées sous ce commentaire. Elles ne s'affichent que si on le déplie.
+const reponse = (r, sous, n) => { const v = visee(r), o = ouverts.includes(r.id)
+  return `<div class="re${sous ? ' sous' : ''}" id="r-${r.id}">${visage(r, sous ? 30 : 36)}<div><b>${qui(r)}</b>${r.ia ? ' <i class="ia">IA</i>' : r.auteur ? ' <i class="au">Auteur</i>' : ''}${v && (fil.genre === 'salon' || visee(v)) ? `<small class="cite">à ${esc(v.surnom)}${fil.genre === 'salon' ? ` : ${esc(v.texte.slice(0, 70))}${v.texte.length > 70 ? '…' : ''}` : ''}</small>` : ''}<p>${esc(r.texte)}${r.modifie ? ' <small>(modifié)</small>' : ''}</p><button class="txt rep" data-a="viser:${r.id}" aria-label="Répondre à ${esc(r.surnom)}">Répondre</button>${n ? `<button class="txt rep" data-a="deplier:${r.id}" aria-expanded="${o}">${o ? 'Masquer' : 'Voir'} ${ecrits(n)}</button>` : ''}</div>${points(r.id, r.a_moi, r.surnom)}</div>` }
+const commentaires = () => fil.genre === 'salon' ? fil.reponses.map(r => reponse(r)).join('') : fil.reponses.filter(r => !visee(r)).map(r => { const l = fil.reponses.filter(x => x !== r && racine(x) === r); return reponse(r, 0, l.length) + (ouverts.includes(r.id) ? l.map(x => reponse(x, 1)).join('') : '') }).join('')
+const ouvrirSous = id => { const r = fil.reponses.find(x => x.id === id), k = r && racine(r).id; if (k && !ouverts.includes(k)) ouverts.push(k) }
+// Amène un commentaire au milieu de l'écran, même s'il est replié sous un autre.
+function montrer(id) {
+  if (page() !== 'pensee' || !fil || !fil.reponses.some(r => r.id === id)) return false
+  if (racine(fil.reponses.find(r => r.id === id)).id !== id) ouvrirSous(id)
+  majFil(); const z = $('.scr'), e = document.getElementById('r-' + id), a = e.getBoundingClientRect(), b = z.getBoundingClientRect()
+  z.scrollTop += a.top - b.top - Math.max(0, (b.height - a.height) / 2); e.classList.add('vu'); return true
+}
 const suiteFil = () => fil.genre === 'salon' ? `<p class="note pad">Ici, tout le monde se parle. Les messages disparaissent après 7 jours.</p>${commentaires() || '<p class="note">Personne n\'a encore parlé. Lance la discussion.</p>'}`
   : (fil.genre === 'question' ? carteJour(fil, 1) : carte(fil, 1)) + commentaires() + (attend?.id === fil.id ? `<div class="re" role="status">${visage({ ia: 1 }, 36)}<div><b>Bulle</b> <i class="ia">IA</i><p class="ecrit">écrit…</p></div></div>` : fil.reponses.length ? '' : `<p class="pad"><small>${fil.verrou ? `${fil.options ? 'Vote ou réponds' : 'Réponds'} pour lire ce que les autres ont dit.` : 'Pas encore de réponse.'}</small></p>`) + '<div class="pad"><button class="alt" data-a="suivante">Pensée suivante</button></div>'
 // Dit à qui on répond, et rappelle le surnom tiré pour une confession.
@@ -273,14 +286,15 @@ async function ouvrir() {
   } else if (p === 'inscription') {
     dessiner(); if (!noms.length) await A.autre()
   } else if (p === 'pensee') {
-    const id = location.hash.slice(8)
-    if (fil?.id !== id) { fil = null; brouillon.reponse = '' }
+    const id = penseeId()
+    if (fil?.id !== id) { fil = null; brouillon.reponse = ''; ouverts = [] }
     dessiner()
     const d = await rpc('lire_pensee', { p_id: id })
-    if (location.hash.slice(8) === id) { const neuf = fil?.genre !== 'salon'; fil = d || false; if (!$('#d-reponse')?.value) dessiner(); else majFil(); if (neuf && fil?.genre === 'salon' && $('.scr')) $('.scr').scrollTop = 1e9 }
+    if (penseeId() === id) { const neuf = fil?.genre !== 'salon'; fil = d || false; if (!$('#d-reponse')?.value) dessiner(); else majFil(); if (neuf && fil?.genre === 'salon' && $('.scr')) $('.scr').scrollTop = 1e9
+      if (saut) { const s = saut; saut = ''; if (!montrer(s) && fil) toast('Ce commentaire n\'est plus visible.') } }
   } else dessiner()
 }
-const route = () => lancer(ouvrir, $('#view'))
+const route = () => { saut = location.hash.split('/')[1] || ''; lancer(ouvrir, $('#view')) }
 function aller(p) { if (location.hash.slice(1) === p) route(); else location.hash = p }
 function toast(t, bouton, fn) {
   const e = $('#toast'); e.innerHTML = `<span>${esc(t)}</span>${bouton ? `<button>${bouton}</button>` : ''}`
@@ -342,7 +356,9 @@ const A = {
   async plus() { const y = $('.scr').scrollTop; await chargerMur(num + 1); if (page() === 'mur') { dessiner(); $('.scr').scrollTop = y } },
   sujetEcrit(k) { sujetEcrit = k; redessiner() },
   mode(k) { mode = k; redessiner() },
-  viser(id) { cible = id; $('#ici').innerHTML = ici(); if (id) $('#d-reponse').focus() }, // le clavier s'ouvre seulement si l'appel suit le toucher
+  viser(id) { cible = id; if (id && fil.genre !== 'salon') { ouvrirSous(id); majFil() } $('#ici').innerHTML = ici(); if (id) $('#d-reponse').focus() }, // le clavier s'ouvre seulement si l'appel suit le toucher
+  deplier(id) { if (ouverts.includes(id)) ouverts = ouverts.filter(x => x !== id); else ouverts.push(id); majFil() },
+  modifier(id) { const r = fil.reponses.find(x => x.id === id); feuille(`<form data-f="modifier" data-id="${id}"><h2>Modifier ton commentaire</h2><textarea id="m-texte" rows="4" maxlength="280" aria-label="Ton commentaire" required>${esc(r.texte)}</textarea><small>Les autres verront « modifié » à côté.</small>${err}<button class="go">Enregistrer</button><button type="button" class="txt" data-a="fermer">Annuler</button></form>`); $('#m-texte').focus() },
   confier() { mode = 'confession'; aller('ecrire') },
   async voter(id, i) {
     const d = await rpc('voter', { p_id: id, p_choix: +i }), pour = [fil, jour?.question, ...(liste || [])].filter(t => t && t.id === id)
@@ -367,7 +383,7 @@ const A = {
     feuille(`<div class="in"><h2>Partager cette pensée</h2><img class="apercu" src="${u}" alt="Image à partager"><p>Garde ton doigt sur l'image pour l'enregistrer, puis ajoute-la dans WhatsApp, TikTok ou Instagram.</p>${err}<button class="go" data-a="copierLien:${t.id}">Copier le lien</button><a class="alt bouton" download="anonymous.jpg" href="${u}">Télécharger l'image</a><button class="txt" data-a="fermer">Fermer</button></div>`)
   },
   copierLien(id) { const l = `${location.origin}/#pensee-${id}`; return navigator.clipboard.writeText(l).then(() => { A.fermer(); toast('Lien copié.') }, () => { throw Error('Copie impossible. Le lien : ' + l) }) },
-  options(id, a_moi) { feuille(`<div class="in">${a_moi ? `<h2>Supprimer ce texte ?</h2><p>C'est définitif.${fil && fil.id !== id && page() === 'pensee' ? '' : ' Les réponses à une pensée disparaissent avec elle.'}</p>${err}<button class="go" data-a="supprimer:${id}">Supprimer</button>` : `<h2>Ce texte</h2>${err}<button class="alt" data-a="masquer:${id}">Masquer pour moi</button><button class="alt" data-a="motifs:${id}">Signaler</button><button class="alt bad" data-a="bloquer:${id}">Bloquer cette personne</button>`}<button class="txt" data-a="fermer">Annuler</button></div>`) },
+  options(id, a_moi) { const mien = a_moi && page() === 'pensee' && fil.id !== id; feuille(`<div class="in">${mien ? `<h2>Ton commentaire</h2>${err}<button class="go" data-a="modifier:${id}">Modifier</button><button class="alt bad" data-a="supprimer:${id}">Supprimer définitivement</button>` : a_moi ? `<h2>Supprimer ce texte ?</h2><p>C'est définitif. Les réponses à une pensée disparaissent avec elle.</p>${err}<button class="go" data-a="supprimer:${id}">Supprimer</button>` : `<h2>Ce texte</h2>${err}<button class="alt" data-a="masquer:${id}">Masquer pour moi</button><button class="alt" data-a="motifs:${id}">Signaler</button><button class="alt bad" data-a="bloquer:${id}">Bloquer cette personne</button>`}<button class="txt" data-a="fermer">Annuler</button></div>`) },
   async supprimer(id) { await rpc('supprimer', { p_id: id }); A.fermer(); toast('Texte supprimé.'); await retirer(id) },
   async masquer(id) { await rpc('masquer', { p_id: id }); A.fermer(); toast('Texte masqué.', 'Annuler', async () => { await rpc('masquer', { p_id: id, p_actif: false }); liste = null; await ouvrir() }); await retirer(id) },
   motifs(id) { feuille(`<form data-f="signaler" data-id="${id}"><h2>Que se passe-t-il ?</h2>${Object.entries(MOTIFS).map(([k, v]) => `<label class="check"><input type="radio" name="motif" id="m-${k}" value="${k}" required>${v}</label>`).join('')}<small>Une copie est envoyée à la modération. L'autre personne n'est pas prévenue, et un texte du mur disparaît pour toi.</small>${err}<button class="go">Envoyer le signalement</button><button type="button" class="txt" data-a="fermer">Annuler</button></form>`) },
@@ -426,11 +442,14 @@ const F = {
     const quoi = { pensee: 'Pensée publiée.', sondage: 'Sondage publié.', confession: 'Confession publiée.' }[m]; toast(p?.texte.includes('*****') && !t.includes('*****') ? quoi + ' Une information personnelle a été masquée.' : quoi)
   },
   async repondre() {
-    await rpc('repondre', { p_pensee: fil.id, p_texte: $('#d-reponse').value, ...(cible && { p_a: cible }) }); cible = ''; const n = deBulle()
+    const id = await rpc('repondre', { p_pensee: fil.id, p_texte: $('#d-reponse').value, ...(cible && { p_a: cible }) }); cible = ''; const n = deBulle()
     if (moi.ia && fil.a_moi && n && n < 4 && fil.reponses.every(r => r.ia || r.a_moi)) { attendre(fil.id); attend.n = n }
-    brouillon.reponse = $('#d-reponse').value = ''; if (jour?.question?.id === fil.id) jour.question.verrou = false; await ouvrir()
-    // Montre la réponse qui vient de partir, où qu'elle soit rangée.
-    const z = $('.scr'), m = fil && fil.reponses.filter(r => r.a_moi).pop(), e = m && document.getElementById('r-' + m.id); if (z && e) z.scrollTop += e.getBoundingClientRect().bottom - z.getBoundingClientRect().bottom + 90 },
+    brouillon.reponse = $('#d-reponse').value = ''; if (jour?.question?.id === fil.id) jour.question.verrou = false; await ouvrir(); montrer(id) // où qu'elle soit rangée
+  },
+  async modifier(f) {
+    const id = f.dataset.id, v = $('#m-texte').value, t = await rpc('modifier', { p_id: id, p_texte: v }); A.fermer(); await ouvrir(); montrer(id)
+    toast(t.includes('*****') && !v.includes('*****') ? 'Commentaire modifié. Une information personnelle a été masquée.' : 'Commentaire modifié.')
+  },
   async message() {
     const i = $('#d-message'), id = conv.id
     let etat
@@ -460,7 +479,7 @@ async function relire(force) {
   const p = page(), delai = p === 'conv' ? (Date.now() - bouge < 6e4 ? 3e3 : 6e3) : p === 'conversations' ? 15e3 : p === 'pensee' && fil?.genre === 'salon' ? 5e3 : 3e4
   if (force !== true && Date.now() - reluLe < delai) return
   reluLe = Date.now()
-  try { if (p === 'conv' && conv) await majConv(); else if (p === 'pensee' && fil?.genre === 'salon') { const id = fil.id, d = await rpc('lire_pensee', { p_id: id }); if (d && fil?.id === id && JSON.stringify(d) !== JSON.stringify(fil)) { fil = d; majFil() } } else if (p === 'mur' && force === true && murY < 5 && !filtre && Date.now() - murLe > 6e4) { await chargerMur(); if (page() === p && murY < 5) dessiner() } else if (p === 'conversations') { await ouvrir() } else if (!cherche) await voirNouveaux() } catch {}
+  try { if (p === 'conv' && conv) await majConv(); else if (p === 'pensee' && fil && (fil.genre === 'salon' || force === true)) { const id = fil.id, d = await rpc('lire_pensee', { p_id: id }); if (d && fil?.id === id && JSON.stringify(d) !== JSON.stringify(fil)) { fil = d; majFil() } } else if (p === 'mur' && force === true && murY < 5 && !filtre && Date.now() - murLe > 6e4) { await chargerMur(); if (page() === p && murY < 5) dessiner() } else if (p === 'conversations') { await ouvrir() } else if (!cherche) await voirNouveaux() } catch {}
 }
 setInterval(async () => {
   if (!attend || document.hidden || page() !== 'pensee' || fil?.id !== attend.id) return
@@ -507,14 +526,25 @@ async function relancer() {
 }
 if (SW) {
   SW.register('sw.js').catch(() => {})
-  SW.addEventListener('message', e => { if (!e.data?.version) return relire(true); rangee = e.data.version; relancer() })
+  SW.addEventListener('message', e => { if (e.data?.aller) return suivreAvis(e.data.aller); if (!e.data?.version) return relire(true); rangee = e.data.version; relancer() })
   SW.addEventListener('controllerchange', demander); demander()
 }
 ;['pointerdown', 'touchstart', 'touchmove', 'keydown', 'wheel', 'scroll'].forEach(t => document.addEventListener(t, () => { touche = Date.now() }, { passive: true, capture: true }))
 document.addEventListener('visibilitychange', verifier); ['pageshow', 'focus', 'online'].forEach(t => addEventListener(t, verifier))
 // Certains iPhone ne préviennent pas au réveil : un trou dans l'horloge le révèle.
 setInterval(() => { const n = Date.now(), reveil = n - veille > 5e3; veille = n; if (reveil || n - controleLe > 15e3) verifier(); relancer() }, 1e3)
+// Une notification a été touchée : l'adresse vient du message de sw.js, ou de la copie qu'il a rangée.
+async function aTouche() {
+  try { const c = await caches.open('aller'), r = await c.match('aller'); if (!r) return ''; await c.delete('aller'); const d = await r.json(); return Date.now() - d.le < 6e4 ? d.but : '' } catch { return '' }
+}
+async function suivreAvis(but) {
+  if (document.hidden && !but) return
+  const b = await aTouche() || but; if (!b) return
+  if (moi) aller(b); else history.replaceState(null, '', '#' + b) // ouverture en cours, ou connexion à faire d'abord
+}
+document.addEventListener('visibilitychange', () => suivreAvis()); ['pageshow', 'focus'].forEach(t => addEventListener(t, () => suivreAvis()))
 async function demarrer() {
+  const b = await aTouche(); if (b) { window.reprise = false; history.replaceState(null, '', '#' + b) }
   try { await charger(); panne = '' } catch (x) { panne = x.message }
   const r = window.reprise
   if (r && r.mur && moi) { ({ liste, num, suite, filtre, jour } = r.mur); murY = r.haut; murLe = Date.now() }

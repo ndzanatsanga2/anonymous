@@ -18,7 +18,7 @@ Chaque membre garde le même surnom partout. Seul l'auteur d'une confession de 2
 
 ## Notifications
 
-Le serveur crée ses clés d'envoi à la première utilisation et les garde dans la table `reglages`. Les notifications ne contiennent ni surnom ni texte.
+Le serveur crée ses clés d'envoi à la première utilisation et les garde dans la table `reglages`. Une notification de commentaire montre le surnom et le début du texte, et ouvre le commentaire. Pour les messages privés et les confessions, elle ne contient ni surnom ni texte.
 
 ## Bulle, l'IA
 

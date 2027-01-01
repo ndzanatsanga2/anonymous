@@ -8,7 +8,7 @@ const base = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 3, i
 base.on('error', e => console.error('base', e.code)) // connexion inactive fermée par Neon
 // Fonctions SQL que l'application peut appeler. Chacune vérifie elle-même le compte et les droits.
 const LIGNES = ['mur', 'mes_conversations', 'conversations_finies', 'mes_blocages', 'a_traiter', 'suspendus']
-const VALEUR = ['moi', 'choisir_sujets', 'publier', 'repondre', 'supprimer', 'masquer', 'signaler', 'lire_pensee', 'chercher', 'arreter_recherche',
+const VALEUR = ['moi', 'choisir_sujets', 'publier', 'repondre', 'modifier', 'supprimer', 'masquer', 'signaler', 'lire_pensee', 'chercher', 'arreter_recherche',
   'ecrire', 'decider', 'quitter', 'lire_conversation', 'bloquer', 'debloquer', 'traiter', 'lever_suspension', 'avertissement_lu', 'accepter_conditions',
   'voter', 'moi_aussi', 'suivante', 'aujourdhui', 'salons']
 const COOKIE = '__Host-session', JOUR = 86400
@@ -146,12 +146,15 @@ COMPTE.desabonner = async (a, ip, req) => {
   await base.query('delete from public.appareils where membre = $1 and adresse = $2', [id, String(a.adresse)])
   return { d: true }
 }
-// Ni surnom ni texte : le message dit seulement de quoi il s'agit. Une erreur ici ne bloque jamais l'action.
+// Un commentaire est montré avec son auteur, sauf sous une confession. Pour le reste, on dit seulement de quoi il s'agit.
+// Une erreur ici ne bloque jamais l'action.
 const AVIS = { ecrire: 'p_id', repondre: 'p_pensee', signaler: 'p_id', moi_aussi: 'p_id' }
-async function prevenir(f, id, membre, page = id) {
+async function prevenir(f, id, membre, page = id, commentaire) {
   try {
     const { rows } = await base.query('select * from public.a_prevenir($1, $2, $3)', [f, id, membre]); if (!rows.length) return
-    const k = await clesPush(), corps = JSON.stringify(f === 'signaler' ? { f } : { f, id: page })
+    const k = await clesPush(), c = commentaire && (await base.query(`select r.id as r, coalesce(r.nom, public.nom(p.id, r.auteur)) as nom, left(r.texte, 180) as texte, p.genre = 'confession' as discret
+      from public.reponses r join public.pensees p on p.id = r.pensee where r.id = $1`, [commentaire])).rows[0]
+    const corps = JSON.stringify(f === 'signaler' ? { f } : { f, id: page, ...(c && (c.discret ? { r: c.r } : { r: c.r, nom: c.nom, texte: c.texte })) })
     await Promise.all(rows.map(d => push.sendNotification({ endpoint: d.adresse, keys: { p256dh: d.p256dh, auth: d.auth } }, corps,
       { TTL: JOUR, timeout: 5000, urgency: 'high', vapidDetails: { subject: 'https://anonymous-pensees.vercel.app', ...k } })
       .catch(e => [404, 410].includes(e.statusCode) ? base.query('delete from public.appareils where adresse = $1', [d.adresse]) : console.error('push', e.statusCode ?? e.code))))
@@ -316,8 +319,8 @@ export async function POST(req) {
     if (Date.now() - menageLe > 6e4) await menage()
     if (f === 'publier') a.p_vote = !enDetresse(String(a.p_texte)) // décidé ici, jamais par le téléphone
     const res = await appeler(f, a, m)
-    if (AVIS[f] && (f !== 'moi_aussi' || res === true)) await enFond(prevenir(f, a[AVIS[f]], m))
-    if (f === 'repondre' && a.p_a) await enFond(prevenir('repondre_a', a.p_a, m, a.p_pensee))
+    if (AVIS[f] && (f !== 'moi_aussi' || res === true)) await enFond(prevenir(f, a[AVIS[f]], m, undefined, f === 'repondre' && res))
+    if (f === 'repondre' && a.p_a) await enFond(prevenir('repondre_a', a.p_a, m, a.p_pensee, res))
     if (f === 'publier' && a.ia === true || f === 'repondre') await enFond(bulle(f === 'publier' ? res : a.p_pensee, m, f === 'repondre'))
     return rep({ d: res })
   } catch (e) {

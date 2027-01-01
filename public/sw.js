@@ -7,7 +7,7 @@ addEventListener('install', e => e.waitUntil((async () => {
   if (!(await (await c.match('app.js')).text()).includes(C)) throw Error('version incomplète')
   await skipWaiting()
 })()))
-addEventListener('activate', e => e.waitUntil(caches.keys().then(l => Promise.all(l.filter(k => k !== C).map(k => caches.delete(k)))).then(() => clients.claim())))
+addEventListener('activate', e => e.waitUntil(caches.keys().then(l => Promise.all(l.filter(k => k !== C && k !== 'aller').map(k => caches.delete(k)))).then(() => clients.claim())))
 let relanceLe = 0, lentLe = 0 // dernier passage à la copie locale : les fichiers suivants n'attendent plus
 addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin || e.request.url.includes('/api') || e.request.url.includes('/version.json')) return
@@ -22,19 +22,26 @@ addEventListener('fetch', e => {
 })
 // L'application demande quelle version est prête, ou prévient qu'elle se relance (les copies toutes fraîches servent alors sans attendre).
 addEventListener('message', e => { if (e.data === 'version') e.source.postMessage({ version: C }); if (e.data === 'relance') relanceLe = Date.now() })
-// Notifications : jamais de surnom ni de texte, l'écran verrouillé peut être vu par d'autres.
+// Notifications : un commentaire s'affiche avec son auteur. Messages privés et confessions : ni surnom ni texte, l'écran verrouillé peut être vu.
 const AVIS = { ecrire: ['Nouveau message', 'Quelqu\'un t\'a écrit.', 'conv-'], repondre: ['Nouvelle réponse', 'Quelqu\'un a répondu à ta pensée.', 'pensee-'], moi_aussi: ['Moi aussi', 'Quelqu\'un se reconnaît dans ta pensée.', 'pensee-'], repondre_a: ['Nouvelle réponse', 'Quelqu\'un a répondu à ton commentaire.', 'pensee-'], signaler: ['Modération', 'Un signalement attend une décision.', 'moderation'] }
 addEventListener('push', e => {
   let d = {}; try { d = e.data.json() } catch {}
-  const [titre, body, page] = AVIS[d.f] ?? ['Anonymous', 'Il y a du nouveau.', 'mur'], but = page + (/^[0-9a-f-]{36}$/.test(d.id) ? d.id : '')
+  const U = /^[0-9a-f-]{36}$/, [t, b, page] = AVIS[d.f] ?? ['Anonymous', 'Il y a du nouveau.', 'mur'], but = page + (U.test(d.id) ? d.id + (U.test(d.r) ? '/' + d.r : '') : '')
+  const [titre, body] = d.texte ? [`${d.nom} a répondu à ${d.f === 'repondre_a' ? 'ton commentaire' : 'ta pensée'}`, d.texte] : [t, b]
   e.waitUntil(clients.matchAll({ type: 'window' }).then(l => {
     // Application à l'écran : elle s'actualise. L'iPhone, lui, exige une notification à chaque envoi.
     const vues = l.filter(c => c.visibilityState === 'visible'); vues.forEach(c => c.postMessage('nouveau'))
     if (vues.length && !/iPhone|iPad|Macintosh/.test(navigator.userAgent)) return
-    return registration.showNotification(titre, { body, tag: but, icon: 'icone-192.png', badge: 'badge.png', lang: 'fr', data: './#' + but })
+    return registration.showNotification(titre, { body, tag: but, icon: 'icone-192.png', badge: 'badge.png', lang: 'fr', data: but })
   }))
 })
+// Ouvre l'endroit exact. L'iPhone ignore parfois l'adresse demandée : elle est aussi rangée ici, et l'application la lit à son réveil.
 addEventListener('notificationclick', e => {
-  e.notification.close()
-  e.waitUntil(clients.matchAll({ type: 'window' }).then(async l => { if (!l[0]) return clients.openWindow(e.notification.data); await l[0].focus(); return l[0].navigate(e.notification.data) }))
+  e.notification.close(); const but = String(e.notification.data).split('#').pop()
+  const range = caches.open('aller').then(c => c.put('aller', new Response(JSON.stringify({ but, le: Date.now() })))).catch(() => {})
+  e.waitUntil((async () => {
+    const c = (await clients.matchAll({ type: 'window' })).find(c => new URL(c.url).pathname === '/')
+    const vue = c ? await c.focus().catch(() => c) : await clients.openWindow('./#' + but)
+    await range; if (vue) vue.postMessage({ aller: but })
+  })())
 })
