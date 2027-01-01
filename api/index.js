@@ -220,6 +220,7 @@ async function demander(cle, messages) {
   for (const m of MODELES) {
     const r = await fetch((process.env.IA_URL ?? 'https://api.groq.com/openai') + '/v1/chat/completions', { method: 'POST', signal, headers: { Authorization: 'Bearer ' + cle, 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...m, max_completion_tokens: 2000, messages: [{ role: 'system', content: CONSIGNE + `\n\nDes échanges dans le ton voulu, à ne pas recopier :\n${exemples}\n\n${melanger(FACONS)[0]}\nÉcris trois réponses vraiment différentes, une par ligne, sans numéro ni tiret. Pour AIDE ou RIEN, écris seulement ce mot.` }, ...messages] }) })
+    console.info('ia', m.model, r.status, ['limit-requests', 'remaining-requests', 'limit-tokens', 'remaining-tokens'].map(h => r.headers.get('x-ratelimit-' + h)).join(' ')) // jamais de texte
     if (r.ok) {
       const c = (await r.json()).choices?.[0], t = c?.finish_reason === 'stop' && c.message?.content?.trim()
       if (!t || /^RIEN\b|^(I['’]m sorry|Sorry|I can(['’]t|not))\b/i.test(t)) return ''
