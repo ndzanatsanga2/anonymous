@@ -12,13 +12,15 @@ Aucune clé n'est dans le code. Vercel fournit `DATABASE_URL`, ajoutée en relia
 
 Le minuteur, le filtre, les accords et les droits sont dans `db/`. Le serveur prend un rôle (`appli`) qui ne peut lire aucune table.
 
+## Surnoms et débats
+
+Chaque membre garde le même surnom partout. Seul l'auteur d'une confession de 21 h signe d'un surnom tiré au hasard (table `pseudos`). Les votes, la question du jour (table `questions`, une par jour, en boucle), les salons et les confessions sont dans `db/12_debats.sql`. Un fichier de `db/` déjà en ligne ne se modifie pas : tout changement va dans un nouveau fichier.
+
 ## Notifications
 
 Le serveur crée ses clés d'envoi à la première utilisation et les garde dans la table `reglages`. Les notifications ne contiennent ni surnom ni texte.
 
 ## Bulle, l'IA
-
-Chaque membre garde le même surnom partout. Seul l'auteur d'une confession de 21 h signe d'un surnom tiré au hasard (table `pseudos`). Les votes, la question du jour (table `questions`, une par jour, en boucle), les salons et les confessions de 21 h sont dans `db/12_debats.sql`.
 
 Quand une personne publie, Bulle lui répond (sauf si elle l'a désactivée dans son profil) en quelques mots, toujours avec la mention « IA ». Elle passe par Groq et reçoit le sujet et les textes, jamais le surnom. Elle se tait dès qu'un autre membre a répondu, et après quatre réponses.
 

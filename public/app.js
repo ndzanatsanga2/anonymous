@@ -17,6 +17,7 @@ const ETAPES = [['5 minutes', 3e5, 6e4], ['1 heure', 36e5, 6e5], ['24 heures', 8
 
 // Installation sur l'écran d'accueil. Android et ordinateur : le navigateur la propose ; iPhone : à la main.
 let invite = null
+const IPHONE = /iPhone|iPad|iPod/.test(navigator.userAgent)
 const installee = () => navigator.standalone || matchMedia('(display-mode: standalone)').matches
 const boutonInstaller = () => installee() ? '' : '<button class="alt" data-a="installer">Installer l\'application</button>'
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); invite = e })
@@ -142,9 +143,11 @@ const visage = (r, size) => r.ia ? `<span class="mo rb">${bulle(size - 10)}</spa
 // Bulle est en train d'écrire : on relit la pensée jusqu'à sa réponse, 15 secondes au plus.
 const deBulle = () => fil.reponses.filter(r => r.ia).length
 const attendre = id => { attend = { id, n: 0, fin: Date.now() + 15e3 } }
+const fleche = (vers, c = '') => `<button class="ic${c}" data-a="go:${vers}" aria-label="Retour"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>`
+const POINTS = '<svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg>'
 const vedette = x => `<div class="vedette">${x}</div>`
-const affiche = (tete, corps, vers) => `<div class="affiche"><div class="tete">${tete}</div>${vers === undefined ? '' : `<button class="ic rond" data-a="go:${vers}" aria-label="Retour"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>`}${corps}</div>`
-const retour = (t, vers = 'accueil') => `<header class="top"><button class="ic" data-a="go:${vers}" aria-label="Retour"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2>${t}</h2></header>`
+const affiche = (tete, corps, vers) => `<div class="affiche"><div class="tete">${tete}</div>${vers === undefined ? '' : `${fleche(vers, ' rond')}`}${corps}</div>`
+const retour = (t, vers = 'accueil') => `<header class="top">${fleche(vers)}<h2>${t}</h2></header>`
 const surnom = '<div><label for="nick">Surnom</label><input id="nick" maxlength="20" autocomplete="username" autocapitalize="none" spellcheck="false" required></div>'
 const mdp = (t, a) => `<div><label for="pw">${t}</label><input id="pw" type="password" autocomplete="${a}" minlength="8" maxlength="72" required></div>`
 const err = '<p class="err" role="alert"></p>'
@@ -154,7 +157,7 @@ const signe = k => choix.includes(k) ? 'M6 12.500l4 4 8-9' : 'M12 6v12M6 12h12'
 const puces = l => `<div class="chips choix">${l.map(k => `<button type="button" class="chip" data-a="sujet:${k}" aria-pressed="${choix.includes(k)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${signe(k)}"/></svg>${SUJETS[k]}</button>`).join('')}</div>`
 const aEnregistrer = () => choix.length && [...choix].sort().join() !== [...(moi?.sujets || [])].sort().join()
 
-const points = (id, moi_, qui) => `<button class="ic" data-a="options:${id}:${moi_ ? 1 : ''}" aria-label="Options pour le texte de ${esc(qui)}"><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></button>`
+const points = (id, moi_, qui) => `<button class="ic" data-a="options:${id}:${moi_ ? 1 : ''}" aria-label="Options pour le texte de ${esc(qui)}">${POINTS}</button>`
 const typo = t => esc(t).replace(/ ([?!:;»])/g, '\u00a0$1') // pas de « ? » seul à la ligne
 const qui = t => `${esc(t.surnom)}${t.a_moi ? ' <small>(toi)</small>' : ''}`
 // Les choix à voter. Les pourcentages n'arrivent du serveur qu'après le vote, ou pour l'auteur.
@@ -218,7 +221,7 @@ const V = {
   },
   conv: () => conv === null ? `${retour('Conversation', 'conversations')}${err}<p class="pad">Chargement…</p>`
     : !conv ? `<div class="salon">${vedette(bulle(150, 1))}<h1>Conversation terminée</h1><p>Elle a disparu pour vous deux, et vous ne serez plus associés. Tu peux encore la signaler pendant 24 heures.</p><button class="go" data-a="go:salon">Rencontrer quelqu'un d'autre</button><button class="txt" data-a="motifs:${esc(convId())}">Signaler</button><button class="txt" data-a="bloquer:${esc(convId())}">Bloquer cette personne</button><button class="txt" data-a="go:mur">Retour au mur</button></div>`
-    : `<header class="top"><button class="ic" data-a="go:conversations" aria-label="Retour"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>${motif(conv.surnom, 36)}<h2>${esc(conv.surnom)}</h2>${conv.fin ? `<span class="temps" role="timer" data-fin="${esc(conv.fin)}"></span>` : ''}<button class="ic" data-a="menuConv" aria-label="Options"><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></button></header>${conv.fin ? '<div class="piste"><i id="jauge"></i></div>' : ''}<div class="scr" id="fil" aria-live="polite"></div><div id="accord"></div><form class="bar" data-f="message">${err}<textarea id="d-message" rows="1" maxlength="500" placeholder="Ton message" aria-label="Ton message" required>${esc(brouillon.message || '')}</textarea><button class="go">Envoyer</button></form>`,
+    : `<header class="top">${fleche('conversations')}${motif(conv.surnom, 36)}<h2>${esc(conv.surnom)}</h2>${conv.fin ? `<span class="temps" role="timer" data-fin="${esc(conv.fin)}"></span>` : ''}<button class="ic" data-a="menuConv" aria-label="Options">${POINTS}</button></header>${conv.fin ? '<div class="piste"><i id="jauge"></i></div>' : ''}<div class="scr" id="fil" aria-live="polite"></div><div id="accord"></div><form class="bar" data-f="message">${err}<textarea id="d-message" rows="1" maxlength="500" placeholder="Ton message" aria-label="Ton message" required>${esc(brouillon.message || '')}</textarea><button class="go">Envoyer</button></form>`,
   ecrire: () => {
     const m = mode === 'confession' && !jour?.ouvertes ? 'pensee' : mode, conf = m === 'confession'
     return affiche(conf ? bulle(76) : motif(moi.surnom, 76), `<form class="feuille" data-f="publier" data-mode="${m}"><h1>${{ pensee: 'Une pensée', sondage: 'Un sondage', confession: 'Une confession' }[m]}</h1><div class="chips">${[['pensee', 'Pensée'], ['sondage', 'Sondage'], ...(jour?.ouvertes ? [['confession', 'Confession de 21 h']] : [])].map(([k, v]) => `<button type="button" class="chip" data-a="mode:${k}" aria-pressed="${m === k}">${v}</button>`).join('')}</div><div><label for="d-pensee">${{ pensee: 'Qu\'est-ce que tu penses vraiment ?', sondage: 'Ta question', confession: 'Qu\'est-ce que tu n\'as jamais dit ?' }[m]}</label><textarea id="d-pensee" rows="${m === 'sondage' ? 3 : 6}" maxlength="280" ${m === 'sondage' ? 'placeholder="Qui est le plus rapide ?"' : ''} required>${esc(brouillon.pensee || '')}</textarea></div>${m === 'sondage' ? `<div class="options"><b>Les choix</b>${[0, 1, 2, 3].map(i => `<input id="d-c${i}" maxlength="40" aria-label="Choix ${i + 1}" placeholder="${['Mbappé', 'Bale', 'Un autre choix, si tu veux', 'Un dernier, si tu veux'][i]}" value="${esc(brouillon['c' + i] || '')}" ${i < 2 ? 'required' : ''}>`).join('')}</div>` : ''}${conf ? '' : `<b>Sujet</b><div class="chips">${rangs().filter(k => tous || moi.sujets.includes(k) || k === sujetEcrit).map(k => `<button type="button" class="chip" data-a="sujetEcrit:${k}" aria-pressed="${(sujetEcrit || moi.sujets[0]) === k}">${SUJETS[k]}</button>`).join('')}${tous || moi.sujets.length === Object.keys(SUJETS).length ? '' : '<button type="button" class="chip plus" data-a="tous">Autres sujets</button>'}</div>`}<small>${conf ? 'Ta confession est signée d\'un surnom tiré au hasard, pas du tien. Elle disparaît dans 24 heures. Deux par soir au plus.' : `Signé ${esc(moi.surnom)}. Les autres peuvent partager ton texte en image, sans surnom. Trois par jour au plus.`} N'écris ni nom, ni adresse, ni numéro : ils sont masqués.</small>${avecBulle() ? '<small id="bulle">Bulle, l\'IA d\'Anonymous, va te répondre. Ta pensée lui est envoyée sans ton surnom. Tu peux la désactiver dans ton profil.</small>' : ''}${err}<button class="go">Publier</button></form>`, 'mur')
@@ -380,11 +383,11 @@ const A = {
     if (!avisPossible()) {
       const ios = /iP(?:hone|ad|od).*? OS (\d+)_(\d+)/.exec(navigator.userAgent)
       if (ios && +ios[1] + ios[2] / 100 < 16.04) throw Error(`Ton iPhone est en iOS ${ios[1]}.${ios[2]}. Apple permet ces notifications à partir d'iOS 16.4. Regarde dans Réglages, Général, Mise à jour logicielle. Si rien n'est proposé, ce modèle ne peut pas les recevoir.`)
-      if (/iPhone|iPad|iPod/.test(navigator.userAgent) && !installee()) return feuille('<div class="in"><h2>Installe d\'abord l\'application</h2><p>Sur iPhone, les notifications marchent seulement quand Anonymous est sur l\'écran d\'accueil. Installe-la, ouvre-la depuis son icône, puis reviens ici.</p><button class="go" data-a="installer">Comment l\'installer</button><button class="txt" data-a="fermer">Plus tard</button></div>')
+      if (IPHONE && !installee()) return feuille('<div class="in"><h2>Installe d\'abord l\'application</h2><p>Sur iPhone, les notifications marchent seulement quand Anonymous est sur l\'écran d\'accueil. Installe-la, ouvre-la depuis son icône, puis reviens ici.</p><button class="go" data-a="installer">Comment l\'installer</button><button class="txt" data-a="fermer">Plus tard</button></div>')
       throw Error('Ce navigateur ne permet pas les notifications.')
     }
     // La demande doit suivre le toucher directement, sinon l'iPhone la refuse.
-    if (await Notification.requestPermission() !== 'granted') throw Error(/iPhone|iPad|iPod/.test(navigator.userAgent) ? 'Les notifications sont refusées pour Anonymous. Ouvre Réglages, Notifications, Anonymous, puis active « Autoriser les notifications ». Si Anonymous n\'est pas dans la liste, supprime son icône, réinstalle-la et touche « Autoriser ».' : 'Les notifications sont bloquées. Autorise-les dans les réglages du téléphone ou du navigateur, puis réessaie.')
+    if (await Notification.requestPermission() !== 'granted') throw Error(IPHONE ? 'Les notifications sont refusées pour Anonymous. Ouvre Réglages, Notifications, Anonymous, puis active « Autoriser les notifications ». Si Anonymous n\'est pas dans la liste, supprime son icône, réinstalle-la et touche « Autoriser ».' : 'Les notifications sont bloquées. Autorise-les dans les réglages du téléphone ou du navigateur, puis réessaie.')
     const cle = Uint8Array.from(atob((await rpc('cle_push')).replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt())
     const lent = new Promise((_, non) => setTimeout(() => non(Error('Le téléphone ne répond pas. Ferme l\'application complètement, rouvre-la, puis réessaie.')), 15e3))
     avis = await Promise.race([navigator.serviceWorker.ready.then(s => s.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: cle })).catch(x => { throw Error(`Le téléphone a refusé l'activation (${x.name}). Vérifie ta connexion, puis réessaie.`) }), lent])
@@ -393,7 +396,7 @@ const A = {
   },
   async installer() {
     if (invite) { const e = invite; invite = null; await e.prompt(); return }
-    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || /Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1
+    const ios = IPHONE || /Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1
     feuille(`<div class="in"><h2>Installer l'application</h2><ol>${(ios
       ? ['Ouvre cette page dans Safari.', 'Touche le bouton Partager : un carré avec une flèche vers le haut.', 'Choisis « Sur l\'écran d\'accueil », puis « Ajouter ».']
       : ['Ouvre cette page dans Chrome.', 'Ouvre le menu du navigateur : les trois points.', 'Choisis « Installer l\'application » ou « Ajouter à l\'écran d\'accueil ».']).map(x => `<li>${x}</li>`).join('')}</ol>${ios ? '<p>Au premier lancement, reconnecte-toi avec ton surnom et ton mot de passe.</p>' : ''}<button class="go" data-a="fermer">J'ai compris</button></div>`)

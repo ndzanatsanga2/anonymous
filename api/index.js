@@ -48,11 +48,12 @@ async function ouvrirSession(id) {
 }
 const cookie = (v, age) => `${COOKIE}=${v}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${age}`
 const jetonDe = req => (req.headers.get('cookie') ?? '').split(/;\s*/).find(c => c.startsWith(COOKIE + '='))?.slice(COOKIE.length + 1)
-async function connecte(req) {
-  const j = jetonDe(req); if (!j) return null
+async function exiger(req) { // la personne connectée, ou un refus
+  const refus = new Refus('Reconnecte-toi.', 401), j = jetonDe(req); if (!j) throw refus
   const { rows } = await base.query('select membre, expire < now() + interval \'30 days\' as vieux from public.sessions where empreinte = $1 and expire > now()', [sha(j)])
-  if (rows[0]?.vieux) await base.query('update public.sessions set expire = now() + interval \'60 days\' where empreinte = $1', [sha(j)])
-  return rows[0]?.membre ?? null
+  if (!rows[0]) throw refus
+  if (rows[0].vieux) await base.query('update public.sessions set expire = now() + interval \'60 days\' where empreinte = $1', [sha(j)])
+  return rows[0].membre
 }
 
 // L'application donne les surnoms, pour que personne ne mette son vrai nom. La preuve montre que le surnom vient d'ici.
@@ -129,9 +130,9 @@ async function clesPush() {
   if (!r) { await base.query("insert into public.reglages values ('push', $1) on conflict do nothing", [JSON.stringify(push.generateVAPIDKeys())]); r = await lire() }
   return cles = JSON.parse(r.valeur)
 }
-COMPTE.cle_push = async (a, ip, req) => { if (!await connecte(req)) throw new Refus('Reconnecte-toi.', 401); return { d: (await clesPush()).publicKey } }
+COMPTE.cle_push = async (a, ip, req) => { await exiger(req); return { d: (await clesPush()).publicKey } }
 COMPTE.abonner = async (a, ip, req) => {
-  const id = await connecte(req); if (!id) throw new Refus('Reconnecte-toi.', 401)
+  const id = await exiger(req)
   if (typeof a.adresse !== 'string' || !SERVICES.test(a.adresse)) throw new Refus('Ce navigateur ne permet pas les notifications.')
   await limite(id, 'abonner', 30, 3600, HEURE)
   await base.query(`insert into public.appareils (adresse, membre, session, p256dh, auth) values ($1, $2, $3, $4, $5)
@@ -141,7 +142,7 @@ COMPTE.abonner = async (a, ip, req) => {
   return { d: true }
 }
 COMPTE.desabonner = async (a, ip, req) => {
-  const id = await connecte(req); if (!id) throw new Refus('Reconnecte-toi.', 401)
+  const id = await exiger(req)
   await base.query('delete from public.appareils where membre = $1 and adresse = $2', [id, String(a.adresse)])
   return { d: true }
 }
@@ -215,7 +216,7 @@ const EXEMPLES = [['j\'ai dormi 3h et j\'ai une réunion là', '3h ?? t\'as int�
   ['On m\'a jamais dit je suis fier de toi', 'ça marque de jamais l\'entendre. t\'aurais voulu que ça vienne de qui ?']]
 const FACONS = ['Cette fois, réagis sans poser de question.', 'Cette fois, réagis sans poser de question.', 'Cette fois, fais très court : moins de dix mots.', 'Cette fois, réagis puis pose une seule petite question, précise.', 'Cette fois, réagis puis pose une seule petite question, précise.']
 // Trois versions sont demandées ; la première sans formule toute faite est gardée.
-const BANAL = /garde (ça|le) pour toi|ça va passer|on est ensemble|honte|mourir|crever|démissionne|largue|quitte[- ](le|la|les|à)|c'est (trop |vraiment |super |grave )?(chaud|dur|relou|lourd|chiant)|trop relou|\boups\b|je comprends|ça te (touche|pèse|pousse)|tu gères|déjà pensé|n'hésite|le temps (fait|guérit)|dans ta tête|ton propre chemin|je suis là|courage à toi|^ah ouais quand même$|tkt\.?$|\(e\)/i
+const BANAL = /garde (ça|le) pour toi|ça va passer|on est ensemble|honte|mourir|crever|démissionne|largue|quitte[- ](le|la|les|à)|c'est (trop |vraiment |super |grave )?(chaud|dur|relou|lourd|chiant)|\boups\b|je comprends|ça te (touche|pèse|pousse)|tu gères|déjà pensé|n'hésite|le temps (fait|guérit)|dans ta tête|ton propre chemin|je suis là|courage à toi|^ah ouais quand même$|tkt\.?$|\(e\)/i
 // Vrai si la réponse reprend trois mots de suite de la personne.
 const mots = t => t.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, ' ').trim().split(' ')
 const repete = (t, lu) => { const l = ` ${mots(lu).join(' ')} `; return mots(t).some((_, i, m) => i > 1 && l.includes(` ${m.slice(i - 2, i + 1).join(' ')} `)) }
@@ -257,7 +258,7 @@ async function bulle(pensee, membre, suite) {
 }
 // Réservé à la modération : enregistrer la clé, après un essai, puis allumer ou éteindre Bulle. La clé ne ressort jamais.
 COMPTE.regler_ia = async (a, ip, req) => {
-  const id = await connecte(req); if (!id) throw new Refus('Reconnecte-toi.', 401)
+  const id = await exiger(req)
   if (!(await base.query("select 1 from public.profils where id = $1 and role = 'moderateur' and not suspendu", [id])).rowCount) throw new Refus('Réservé à la modération.', 403)
   let essai
   if (a.cle !== undefined) {
@@ -275,7 +276,7 @@ COMPTE.regler_ia = async (a, ip, req) => {
 }
 
 async function confirmer(a, req) { // redemande le mot de passe pour une action sensible
-  const id = await connecte(req); if (!id) throw new Refus('Reconnecte-toi.', 401)
+  const id = await exiger(req)
   await limite(id, 'verification', 10, 3600, HEURE)
   const { rows } = await base.query('select mdp from public.identifiants where id = $1', [id])
   if (!await verifier(a.mot_de_passe, rows[0]?.mdp)) throw new Refus('Mot de passe incorrect.', 403)
@@ -311,7 +312,7 @@ export async function POST(req) {
       return rep({ d: r.d }, 200, r.cookie ? { 'Set-Cookie': r.cookie } : {})
     }
     if (!LIGNES.includes(f) && !VALEUR.includes(f)) throw new Refus('Action inconnue.', 404)
-    const m = await connecte(req); if (!m) throw new Refus('Reconnecte-toi.', 401)
+    const m = await exiger(req)
     if (Date.now() - menageLe > 6e4) await menage()
     if (f === 'publier') a.p_vote = !enDetresse(String(a.p_texte)) // décidé ici, jamais par le téléphone
     const res = await appeler(f, a, m)

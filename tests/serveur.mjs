@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { GET, POST } from '../api/index.js'
 if (!/@?(127\.0\.0\.1|localhost)/.test(process.env.DATABASE_URL)) throw Error('Base locale seulement.')
 process.env.IA_URL ??= 'http://127.0.0.1:3199' // jamais la vraie IA en local
-const R = new URL('../', import.meta.url), T = { html: 'text/html', js: 'text/javascript', css: 'text/css', json: 'application/json', png: 'image/png', webp: 'image/webp', woff2: 'font/woff2' }
+const R = new URL('../', import.meta.url), T = { html: 'text/html', js: 'text/javascript', css: 'text/css', json: 'application/json', png: 'image/png', woff2: 'font/woff2' }
 const entetes = Object.fromEntries(JSON.parse(readFileSync(new URL('vercel.json', R))).headers[0].headers.map(h => [h.key, h.value]))
 createServer(async (q, r) => {
   const chemin = q.url.split('?')[0]

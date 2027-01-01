@@ -239,6 +239,11 @@ for (const [g, c] of [['mur', {}], ['chercher', {}], ['publier', { p_sujet: 'spo
 r = (await rpc('suspendus', {}, M)).d; ok('M voit les comptes suspendus', r.some(x => x.surnom === 'E' + n), r)
 await rpc('lever_suspension', { p_surnom: 'E' + n }, M); r = await rpc('mur', {}, E); ok('suspension levée', r.s === 200, r)
 const pm = (await rpc('publier', { p_sujet: 'sport', p_texte: 'Texte de M' }, M)).d; await rpc('signaler', { p_id: pm, p_motif: 'insultes' }, C)
+{ const idm = await idDe('M'), idc = await idDe('C'), vu = async id => (await sql("select 1 from a_prevenir('signaler', $1, $2) where adresse like '%/modo' || $3", id, idc, n)).length, autre = (await sql("insert into pensees (auteur, sujet, texte) select id, 'sport', 'x' from profils where surnom = $1 returning id", 'E' + n))[0].id
+  await sql("insert into appareils select 'https://fcm.googleapis.com/modo' || $2, $1, empreinte, $3, $4 from sessions where membre = $1 limit 1", idm, n, 'B'.repeat(87), 'a'.repeat(22))
+  ok('un modérateur est prévenu, sauf si le signalement le vise', await vu(autre) === 1 && await vu(pm) === 0); await sql('delete from appareils where membre = $1', idm)
+  const fin = crypto.randomUUID(); await sql('insert into masques values ($1, $2), ($1, $3)', idc, fin, autre); await sql('select menage()')
+  ok('ménage : un masque sans texte est effacé, les autres restent', !(await sql('select 1 from masques where cible = $1', fin)).length && (await sql('select 1 from masques where membre = $1 and cible = $2', idc, autre)).length === 1); await sql('delete from pensees where id = $1', autre) }
 ok('M ne traite pas un signalement qui la vise', !await cas(pm) && (await rpc('traiter', { p_cible: pm, p_surnom: 'M' + n, p_decision: 'classer' }, M)).s >= 400)
 r = await compte('suppression', { mot_de_passe: P }, { jeton: D }); ok('D supprime son compte malgré les signalements', r.d === true, r)
 
@@ -287,7 +292,7 @@ r = await compte('suppression', { mot_de_passe: P }, { jeton: D }); ok('D suppri
 { const pub = async (x, j) => { await sql("delete from limites where action in ('pensee', 'confession', 'reponse_min', 'salon_min')"); return rpc('publier', { p_sujet: 'sport', ...x }, j) }, lis = async (id, j) => (await rpc('lire_pensee', { p_id: id }, j)).d
   const dit = (id, t, j) => rpc('repondre', { p_pensee: id, p_texte: t }, j), vote = (id, c, j) => rpc('voter', { p_id: id, p_choix: c }, j), FORME = /^[A-Z][a-z]+_[a-z]+\d*$/
   const mur = async (s, j) => (await Promise.all([0, 1, 2, 3, 4, 5].map(i => rpc('mur', { p_sujet: s, p_page: i }, j)))).flatMap(z => z.d)
-  const idc = await idDe('C'), nomsComptes = (await sql('select surnom from profils where surnom like $1', '%' + n)).map(x => x.surnom), fuit = d => nomsComptes.some(x => JSON.stringify(d).includes(x)) || [ida, idc].some(x => JSON.stringify(d).includes(x))
+  const idc = await idDe('C')
   await sql('update profils set avertissements = 0, suspendu = false where id = any ($1)', [[ida, idc]]); await sql("delete from limites where action like 'reponse%'")
   const p1 = (await pub({ p_texte: 'Le café du matin est une arnaque' }, C)).d, p2 = (await pub({ p_texte: 'Le thé aussi' }, C)).d; await dit(p1, 'Pas vrai', A2); await dit(p1, 'Si', C); await dit(p2, 'Bof', A2)
   let x = await lis(p1, A2), y = await lis(p2, A2)
