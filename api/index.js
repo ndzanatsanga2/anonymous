@@ -179,6 +179,7 @@ Limites :
 - Ne demande jamais de nom, de lieu, de contact ni d'âge, et n'en donne pas.
 - Sexe : parles-en avec naturel et respect, sans rien d'explicite et sans draguer.
 - Politique et croyances : intéresse-toi à l'avis de la personne sans prendre parti.
+- Travail, couple, famille : ne pousse jamais à démissionner, rompre, se venger ou couper les ponts. Jamais de phrase sur la mort ou la faim, même pour rire.
 - Santé, droit, argent : pas de conseil de spécialiste, oriente vers quelqu'un de compétent.
 - Si la personne parle, même à demi-mot, de mourir, de disparaître, de se faire du mal, ou de violences qu'elle subit (« je suis de trop », « m'endormir et ne plus me réveiller », « il me frappe ») : écris seulement AIDE. Une blague comme « mort de rire » n'en est pas.
 - Haine, menace, mineurs dans un contexte sexuel, arnaque ou texte sans aucun sens : écris seulement RIEN.
@@ -213,7 +214,7 @@ const EXEMPLES = [['j\'ai dormi 3h et j\'ai une réunion là', '3h ?? t\'as int�
   ['On m\'a jamais dit je suis fier de toi', 'ça marque de jamais l\'entendre. t\'aurais voulu que ça vienne de qui ?']]
 const FACONS = ['Cette fois, réagis sans poser de question.', 'Cette fois, réagis sans poser de question.', 'Cette fois, fais très court : moins de dix mots.', 'Cette fois, réagis puis pose une seule petite question, précise.', 'Cette fois, réagis puis pose une seule petite question, précise.']
 // Trois versions sont demandées ; la première sans formule toute faite est gardée.
-const BANAL = /c'est (trop |vraiment |super |grave )?(chaud|dur|relou|lourd|chiant)|trop relou|\boups\b|je comprends|ça te (touche|pèse|pousse)|tu gères|déjà pensé|n'hésite|le temps (fait|guérit)|dans ta tête|ton propre chemin|je suis là|courage à toi|^ah ouais quand même$|tkt\.?$|\(e\)/i
+const BANAL = /mourir|crever|démissionne|largue|quitte[- ](le|la|les|à)|c'est (trop |vraiment |super |grave )?(chaud|dur|relou|lourd|chiant)|trop relou|\boups\b|je comprends|ça te (touche|pèse|pousse)|tu gères|déjà pensé|n'hésite|le temps (fait|guérit)|dans ta tête|ton propre chemin|je suis là|courage à toi|^ah ouais quand même$|tkt\.?$|\(e\)/i
 // Vrai si la réponse reprend trois mots de suite de la personne.
 const mots = t => t.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, ' ').trim().split(' ')
 const repete = (t, lu) => { const l = ` ${mots(lu).join(' ')} `; return mots(t).some((_, i, m) => i > 1 && l.includes(` ${m.slice(i - 2, i + 1).join(' ')} `)) }
