@@ -9,7 +9,7 @@ const MOTIFS = { insultes: 'Insultes ou harcèlement', argent: 'Demande d\'argen
 let moi = null, panne = '', code = '', nomCode = '', noms = [], attend = null, regIa = null, choix = [], toastT
 let liste = null, suite = false, num = 0, filtre = '', murY = 0, murLe = 0, fil = null, sujetEcrit = '', brouillon = {}
 // jour : question du jour et confessions. mode : ce qu'on écrit. apres : pensée ouverte par un lien partagé, à montrer après la connexion.
-let jour = null, salons = null, mode = 'pensee', vus = [], apres = ''
+let jour = null, salons = null, mode = 'pensee', vus = [], apres = '', cible = ''
 const arrivee = () => { const p = apres; apres = ''; return p || 'mur' }
 // Conversations. « decalage » corrige l'horloge du téléphone avec celle du serveur.
 let convs = null, conv = null, decalage = 0, cherche = 0, nouveau = false, finies = [], bloques = null, dossiers = null, exclus = [], lecture = 0, bouge = 0, reluLe = 0
@@ -166,11 +166,17 @@ const carteJour = (q, seule) => `<article class="th jour"><div class="who"><span
 const LUNE = '<span class="mo lune"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14a8 8 0 1 1-10-10 7 7 0 0 0 10 10Z"/></svg></span>'
 const hautMur = () => !jour ? '' : filtre === '21h' ? `<div class="banniere"><h2>Confessions de 21 h</h2><p>${jour.ouvertes ? 'C\'est ouvert jusqu\'à minuit.' : 'On peut écrire de 21 h à minuit, heure du Cameroun.'} Chaque confession disparaît après 24 heures.</p>${jour.ouvertes ? '<button class="go" data-a="confier">Me confesser</button>' : ''}</div>`
   : filtre && filtre !== 'tout' ? '' : `${jour.question ? carteJour(jour.question) : ''}<button class="rang" data-a="filtre:21h">${LUNE}<span><b>Confessions de 21 h</b><small>${jour.ouvertes ? '<strong>Ouvert jusqu\'à minuit</strong>' : jour.a_lire ? 'À lire avant qu\'elles disparaissent' : 'Ouvre ce soir à 21 h'}</small></span></button>`
-const reponse = r => `<div class="re">${visage(r, 36)}<div><b>${qui(r)}</b>${r.ia ? ' <i class="ia">IA</i>' : r.auteur ? ' <i class="au">Auteur</i>' : ''}<p>${esc(r.texte)}</p></div>${points(r.id, r.a_moi, r.surnom)}</div>`
-const suiteFil = () => fil.genre === 'salon' ? `<p class="note pad">Ici, tout le monde se parle. Les messages disparaissent après 7 jours.</p>${fil.reponses.map(reponse).join('') || '<p class="note">Personne n\'a encore parlé. Lance la discussion.</p>'}`
-  : (fil.genre === 'question' ? carteJour(fil, 1) : carte(fil, 1)) + fil.reponses.map(reponse).join('') + (attend?.id === fil.id ? `<div class="re" role="status">${visage({ ia: 1 }, 36)}<div><b>Bulle</b> <i class="ia">IA</i><p class="ecrit">écrit…</p></div></div>` : fil.reponses.length ? '' : `<p class="pad"><small>${fil.verrou ? `${fil.options ? 'Vote ou réponds' : 'Réponds'} pour lire ce que les autres ont dit.` : 'Pas encore de réponse.'}</small></p>`) + '<div class="pad"><button class="alt" data-a="suivante">Pensée suivante</button></div>'
+// Les réponses à un commentaire se rangent sous lui. Dans un salon, tout reste dans l'ordre, avec un rappel du message visé.
+const visee = r => r.parent && fil.reponses.find(x => x.id === r.parent)
+const racine = r => { for (let p; (p = visee(r)); r = p); return r }
+const reponse = (r, sous) => { const v = visee(r)
+  return `<div class="re${sous ? ' sous' : ''}" id="r-${r.id}">${visage(r, sous ? 30 : 36)}<div><b>${qui(r)}</b>${r.ia ? ' <i class="ia">IA</i>' : r.auteur ? ' <i class="au">Auteur</i>' : ''}${v && (fil.genre === 'salon' || visee(v)) ? `<small class="cite">à ${esc(v.surnom)}${fil.genre === 'salon' ? ` : ${esc(v.texte.slice(0, 70))}${v.texte.length > 70 ? '…' : ''}` : ''}</small>` : ''}<p>${esc(r.texte)}</p><button class="txt rep" data-a="viser:${r.id}" aria-label="Répondre à ${esc(r.surnom)}">Répondre</button></div>${points(r.id, r.a_moi, r.surnom)}</div>` }
+const commentaires = () => fil.genre === 'salon' ? fil.reponses.map(r => reponse(r)).join('') : fil.reponses.filter(r => !visee(r)).map(r => reponse(r) + fil.reponses.filter(x => x !== r && racine(x) === r).map(x => reponse(x, 1)).join('')).join('')
+const suiteFil = () => fil.genre === 'salon' ? `<p class="note pad">Ici, tout le monde se parle. Les messages disparaissent après 7 jours.</p>${commentaires() || '<p class="note">Personne n\'a encore parlé. Lance la discussion.</p>'}`
+  : (fil.genre === 'question' ? carteJour(fil, 1) : carte(fil, 1)) + commentaires() + (attend?.id === fil.id ? `<div class="re" role="status">${visage({ ia: 1 }, 36)}<div><b>Bulle</b> <i class="ia">IA</i><p class="ecrit">écrit…</p></div></div>` : fil.reponses.length ? '' : `<p class="pad"><small>${fil.verrou ? `${fil.options ? 'Vote ou réponds' : 'Réponds'} pour lire ce que les autres ont dit.` : 'Pas encore de réponse.'}</small></p>`) + '<div class="pad"><button class="alt" data-a="suivante">Pensée suivante</button></div>'
 // Rappelle sous quel surnom les autres voient la personne dans cette discussion.
-const ici = () => { const n = fil.a_moi ? fil.surnom : fil.reponses.find(r => r.a_moi)?.surnom; return n ? `Ici, tu es <b>${esc(n)}</b>. Ailleurs, tu as un autre surnom.` : 'Ici, tu auras un surnom tiré au hasard.' }
+const ici = () => { const v = cible && fil.reponses.find(r => r.id === cible); if (v) return `<span>Tu réponds à <b>${v.a_moi ? 'toi-même' : esc(v.surnom)}</b></span><button type="button" class="txt" data-a="viser:">Annuler</button>`
+  const n = fil.a_moi ? fil.surnom : fil.reponses.find(r => r.a_moi)?.surnom; return n ? `<span>Ici, tu es <b>${esc(n)}</b>. Ailleurs, tu as un autre surnom.</span>` : 'Ici, tu auras un surnom tiré au hasard.' }
 // Redessine la pensée sans toucher au texte en cours de saisie.
 function majFil(fin) { const z = $('.scr'); if (page() !== 'pensee' || !fil || !z) return; const y = z.scrollTop, bas = fin || fil.genre === 'salon' && z.scrollHeight - y - z.clientHeight < 120; z.innerHTML = suiteFil(); $('#ici').innerHTML = ici(); z.scrollTop = bas ? 1e9 : y }
 
@@ -333,6 +339,7 @@ const A = {
   async plus() { const y = $('.scr').scrollTop; await chargerMur(num + 1); if (page() === 'mur') { dessiner(); $('.scr').scrollTop = y } },
   sujetEcrit(k) { sujetEcrit = k; redessiner() },
   mode(k) { mode = k; redessiner() },
+  viser(id) { cible = id; $('#ici').innerHTML = ici(); if (id) $('#d-reponse').focus() }, // le clavier s'ouvre seulement si l'appel suit le toucher
   confier() { mode = 'confession'; aller('ecrire') },
   async voter(id, i) {
     const d = await rpc('voter', { p_id: id, p_choix: +i }), pour = [fil, jour?.question, ...(liste || [])].filter(t => t && t.id === id)
@@ -413,9 +420,11 @@ const F = {
     const quoi = { pensee: 'Pensée publiée.', sondage: 'Sondage publié.', confession: 'Confession publiée.' }[m]; toast(p?.texte.includes('*****') && !t.includes('*****') ? quoi + ' Une information personnelle a été masquée.' : quoi)
   },
   async repondre() {
-    await rpc('repondre', { p_pensee: fil.id, p_texte: $('#d-reponse').value }); const n = deBulle()
+    await rpc('repondre', { p_pensee: fil.id, p_texte: $('#d-reponse').value, ...(cible && { p_a: cible }) }); cible = ''; const n = deBulle()
     if (moi.ia && fil.a_moi && n && n < 4 && fil.reponses.every(r => r.ia || r.a_moi)) { attendre(fil.id); attend.n = n }
-    brouillon.reponse = $('#d-reponse').value = ''; if (jour?.question?.id === fil.id) jour.question.verrou = false; await ouvrir(); if ($('.scr')) $('.scr').scrollTop = 1e9 },
+    brouillon.reponse = $('#d-reponse').value = ''; if (jour?.question?.id === fil.id) jour.question.verrou = false; await ouvrir()
+    // Montre la réponse qui vient de partir, où qu'elle soit rangée.
+    const z = $('.scr'), m = fil && fil.reponses.filter(r => r.a_moi).pop(), e = m && document.getElementById('r-' + m.id); if (z && e) z.scrollTop += e.getBoundingClientRect().bottom - z.getBoundingClientRect().bottom + 90 },
   async message() {
     const i = $('#d-message'), id = conv.id
     let etat
@@ -457,7 +466,7 @@ setInterval(async () => {
 setInterval(tic, 500); setInterval(relire, 1e3); document.addEventListener('visibilitychange', () => relire(true))
 setInterval(() => { if (cherche && !document.hidden) lancer(chercher, $('#view')) }, 4e3)
 document.addEventListener('scroll', e => { if (page() === 'mur' && liste && e.target.className === 'scr') murY = e.target.scrollTop }, true)
-addEventListener('hashchange', () => { window.reprise = false; tous = false; if ($('#dlg').open) $('#dlg').close(); route() })
+addEventListener('hashchange', () => { window.reprise = false; cible = ''; tous = false; if ($('#dlg').open) $('#dlg').close(); route() })
 // Mise à jour sans rien fermer. L'application compare sa version à celle du serveur ; si elle a changé, la nouvelle se
 // télécharge en arrière-plan, puis l'application se relance quand rien n'est en cours, en gardant l'écran et la lecture.
 const VERSION = 'version-locale', SW = navigator.serviceWorker, ESSAI = 6e5

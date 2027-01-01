@@ -147,10 +147,10 @@ COMPTE.desabonner = async (a, ip, req) => {
 }
 // Ni surnom ni texte : le message dit seulement de quoi il s'agit. Une erreur ici ne bloque jamais l'action.
 const AVIS = { ecrire: 'p_id', repondre: 'p_pensee', signaler: 'p_id', moi_aussi: 'p_id' }
-async function prevenir(f, id, membre) {
+async function prevenir(f, id, membre, page = id) {
   try {
     const { rows } = await base.query('select * from public.a_prevenir($1, $2, $3)', [f, id, membre]); if (!rows.length) return
-    const k = await clesPush(), corps = JSON.stringify(f === 'signaler' ? { f } : { f, id })
+    const k = await clesPush(), corps = JSON.stringify(f === 'signaler' ? { f } : { f, id: page })
     await Promise.all(rows.map(d => push.sendNotification({ endpoint: d.adresse, keys: { p256dh: d.p256dh, auth: d.auth } }, corps,
       { TTL: JOUR, timeout: 5000, urgency: 'high', vapidDetails: { subject: 'https://anonymous-pensees.vercel.app', ...k } })
       .catch(e => [404, 410].includes(e.statusCode) ? base.query('delete from public.appareils where adresse = $1', [d.adresse]) : console.error('push', e.statusCode ?? e.code))))
@@ -313,6 +313,7 @@ export async function POST(req) {
     if (f === 'publier') a.p_vote = !enDetresse(String(a.p_texte)) // décidé ici, jamais par le téléphone
     const res = await appeler(f, a, m)
     if (AVIS[f] && (f !== 'moi_aussi' || res === true)) await enFond(prevenir(f, a[AVIS[f]], m))
+    if (f === 'repondre' && a.p_a) await enFond(prevenir('repondre_a', a.p_a, m, a.p_pensee))
     if (f === 'publier' && a.ia === true || f === 'repondre') await enFond(bulle(f === 'publier' ? res : a.p_pensee, m, f === 'repondre'))
     return rep({ d: res })
   } catch (e) {

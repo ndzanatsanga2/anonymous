@@ -113,7 +113,7 @@ r = await rpc('repondre', { p_pensee: pb, p_texte: 'Réponse de A' }, A2); ok('A
 await rpc('repondre', { p_pensee: pb, p_texte: 'Réponse de C' }, C)
 const fil = async j => (await rpc('lire_pensee', { p_id: pb }, j)).d
 let f = await fil(B); ok('B lit les deux réponses dans l\'ordre', f.reponses.map(x => x.texte).join() === 'Réponse de A,Réponse de C', f)
-ok('ni compteur ni identifiant dans la pensée', Object.keys(f).sort().join() === 'a_moi,cree_le,echo,echos,genre,id,options,reponses,resultat,sujet,surnom,texte,verrou,vote' && Object.keys(f.reponses[0]).sort().join() === 'a_moi,auteur,ia,id,surnom,texte', f)
+ok('ni compteur ni identifiant dans la pensée', Object.keys(f).sort().join() === 'a_moi,cree_le,echo,echos,genre,id,options,reponses,resultat,sujet,surnom,texte,verrou,vote' && Object.keys(f.reponses[0]).sort().join() === 'a_moi,auteur,ia,id,parent,surnom,texte', f)
 const [rA, rC] = f.reponses.map(x => x.id)
 r = await rpc('supprimer', { p_id: pb }, C); ok('C ne supprime pas la pensée de B', r.s >= 400, r)
 r = await rpc('supprimer', { p_id: rA }, C); ok('C ne supprime pas la réponse de A', r.s >= 400, r)
@@ -336,6 +336,16 @@ r = await compte('suppression', { mot_de_passe: P }, { jeton: D }); ok('D suppri
     await sql("update pensees set expire = now() - interval '1 second' where id = $1", c1); ok('après 24 heures : plus visible, plus de réponse', !await lis(c1, A2) && (await dit(c1, 'Trop tard', A2)).s === 400 && !(await mur('21h', A2)).some(z => z.id === c1))
     await sql('select menage()'); ok('puis effacée, surnoms compris', !(await sql('select 1 from pensees where id = $1', c1)).length && !(await sql('select 1 from pseudos where fil = $1', c1)).length)
   } finally { await sql(avant) }
+  // Répondre à un commentaire
+  { const sous = (id, t, a, j) => rpc('repondre', { p_pensee: id, p_texte: t, p_a: a }, j); await sql("delete from limites where action like 'reponse%'")
+    const po = (await pub({ p_texte: 'Le ballon d or ne vaut rien' }, C)).d, autre = (await pub({ p_texte: 'Ailleurs' }, C)).d; await dit(po, 'Commentaire de A', A2); const c0 = (await lis(po, M)).reponses[0]
+    r = await sous(po, 'Je te réponds', c0.id, M); x = await lis(po, A2); ok('réponse rangée sous le commentaire', r.s === 200 && x.reponses[1].parent === c0.id && c0.parent === null && !fuit(x), x)
+    for (const [nom, p, a] of [['d\'une autre pensée', autre, c0.id], ['inconnu', po, ida], ['illisible', po, 'x']]) { r = await sous(p, 'Non', a, M); ok('commentaire ' + nom + ' refusé', r.s === 400, r) }
+    await sql("insert into appareils select 'https://fcm.googleapis.com/com' || $2, $1, empreinte, $3, $4 from sessions where membre = $1 limit 1", ida, n, 'B'.repeat(87), 'a'.repeat(22)); const idm = await idDe('M')
+    ok('l\'auteur du commentaire est prévenu, pas celui qui répond', (await sql("select 1 from a_prevenir('repondre_a', $1, $2)", c0.id, idm)).length === 1 && !(await sql("select 1 from a_prevenir('repondre_a', $1, $2)", c0.id, ida)).length)
+    await dit(autre, 'x', A2); await sql('update pensees set auteur = $1 where id = $2', ida, po); ok('auteur de la pensée et du commentaire : prévenu une seule fois', !(await sql("select 1 from a_prevenir('repondre_a', $1, $2)", c0.id, idm)).length && (await sql("select 1 from a_prevenir('repondre', $1, $2)", po, idm)).length === 1); await sql('update pensees set auteur = $1 where id = $2', idc, po); await sql('delete from appareils where membre = $1', ida)
+    await rpc('supprimer', { p_id: c0.id }, A2); x = await lis(po, C); ok('commentaire supprimé : la réponse reste', x.reponses.length === 1 && x.reponses[0].parent === null, x)
+    await dit(po, 'Encore A', A2); const c2 = (await lis(po, M)).reponses[1]; await sql('insert into blocages (membre, vise) values ($1, $2)', ida, idm); r = await sous(po, 'Bloqué', c2.id, M); ok('pas de réponse à une personne qui m\'a bloqué', r.s === 400, r); await sql('delete from blocages where membre = $1 and vise = $2', ida, idm) }
   // Trois signalements
   const p3 = (await pub({ p_texte: 'Texte très signalé' }, C)).d, tous = await sql("select id from profils where role = 'membre' and id <> all ($1) limit 3", [[idc, ida]])
   const plainte = i => sql("insert into signalements (par, vise, cible, origine, motif, copie) values ($1, $2, $3, 'pensee', 'insultes', 'x')", tous[i].id, idc, p3); await plainte(0); await plainte(1); ok('deux signalements : encore visible', !!await lis(p3, A2))
