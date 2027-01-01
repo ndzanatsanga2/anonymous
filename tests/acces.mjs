@@ -55,9 +55,9 @@ await rpc('accepter_conditions', {}, B); r = await rpc('moi', {}, B); ok('B acce
 for (const j of [undefined, '__Host-session=faux', '__Host-session=' + idb]) { r = await rpc('moi', {}, j); ok('session absente ou fausse refusée', r.s === 401, r) }
 const TABLES = (await sql("select relname, relrowsecurity from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r'"))
 for (const { relname: t, relrowsecurity: rls } of TABLES) { ok(`table ${t} : lecture et écriture directes refusées`, await direct(`select * from public.${t}`) && await direct(`delete from public.${t}`)); if (t !== 'migrations') ok(`table ${t} : RLS active`, rls) }
-const OUVERTES = 'a_traiter,accepter_conditions,arreter_recherche,avertissement_lu,bloquer,chercher,choisir_sujets,conversations_finies,debloquer,decider,ecrire,lever_suspension,lire_conversation,lire_pensee,masquer,mes_blocages,mes_conversations,moi,mur,publier,quitter,repondre,signaler,supprimer,suspendus,traiter'
+const OUVERTES = 'a_traiter,accepter_conditions,arreter_recherche,aujourdhui,avertissement_lu,bloquer,chercher,choisir_sujets,conversations_finies,debloquer,decider,ecrire,lever_suspension,lire_conversation,lire_pensee,masquer,mes_blocages,mes_conversations,moi,moi_aussi,mur,publier,quitter,repondre,salons,signaler,suivante,supprimer,suspendus,traiter,voter'
 r = (await sql("select distinct proname from pg_proc where pronamespace = 'public'::regnamespace and has_function_privilege('appli', oid, 'execute') order by 1")).map(x => x.proname).join(); ok('seules les fonctions prévues sont ouvertes', r === OUVERTES, r)
-for (const g of ['limiter', 'creer_compte', 'menage', 'constructor', 'pg_sleep', 'a_prevenir', 'sujets_connus', 'ia_contexte', 'ia_repondre', 'masquer_noms', 'genre_nom', 'reponse_directe', 'masquer_contacts', 'mur; drop table x']) { r = await rpc(g, {}, B); ok(`fonction ${g} inaccessible`, r.s === 404, r) }
+for (const g of ['limiter', 'creer_compte', 'menage', 'constructor', 'pg_sleep', 'a_prevenir', 'nom', 'nommer', 'resultat', 'visible', 'cache', 'sujets_connus', 'ia_contexte', 'ia_repondre', 'masquer_noms', 'genre_nom', 'reponse_directe', 'masquer_contacts', 'mur; drop table x']) { r = await rpc(g, {}, B); ok(`fonction ${g} inaccessible`, r.s === 404, r) }
 // Notifications
 const app = (h, x = {}) => ({ adresse: h, p256dh: 'B'.repeat(87), auth: 'a'.repeat(22), ...x }), F = 'https://fcm.googleapis.com/fcm/send/' + n
 r = await rpc('abonner', app(F)); ok('abonnement sans compte refusé', r.s === 401, r)
@@ -103,7 +103,7 @@ for (const [s, t] of [['sport', '  \u200b '], ['sport', 'x'.repeat(281)], ['inco
 await rpc('choisir_sujets', { p_sujets: ['sport'] }, A2); await rpc('choisir_sujets', { p_sujets: ['musique'] }, C)
 const voit = async (j, id, s = null) => (await rpc('mur', { p_sujet: s }, j)).d.find(t => t.id === id)
 r = await voit(A2, pb); ok('A lit la pensée, texte nettoyé', r?.texte === '<b>Pensée</b> de B ' + n && r.a_moi === false, r)
-ok('ni compteur ni identifiant de compte dans le mur', Object.keys(r).sort().join() === 'a_moi,cree_le,id,sujet,surnom,texte' && !JSON.stringify(r).includes(idb), r)
+ok('ni compteur ni identifiant de compte dans le mur', Object.keys(r).sort().join() === 'a_moi,cree_le,genre,id,options,resultat,sujet,surnom,texte,vote' && !JSON.stringify(r).includes(idb), r)
 ok('C (musique) ne la voit pas dans ses sujets', !await voit(C, pb)); ok('C la voit dans « tout »', await voit(C, pb, 'tout')); ok('B voit la sienne comme à lui', (await voit(B, pb))?.a_moi)
 { const [{ id }] = await sql("insert into pensees (auteur, sujet, texte) values ($1, 'sexe', 'intime') returning id", idb)
   ok('« Sexe » absent de « tout » sans l\'avoir choisi', !await voit(C, id, 'tout') && !await voit(C, id)); ok('visible par le filtre « Sexe » et par son auteur', await voit(C, id, 'sexe') && await voit(B, id, 'tout'))
@@ -113,7 +113,7 @@ r = await rpc('repondre', { p_pensee: pb, p_texte: 'Réponse de A' }, A2); ok('A
 await rpc('repondre', { p_pensee: pb, p_texte: 'Réponse de C' }, C)
 const fil = async j => (await rpc('lire_pensee', { p_id: pb }, j)).d
 let f = await fil(B); ok('B lit les deux réponses dans l\'ordre', f.reponses.map(x => x.texte).join() === 'Réponse de A,Réponse de C', f)
-ok('ni compteur ni identifiant dans la pensée', Object.keys(f).sort().join() === 'a_moi,cree_le,id,reponses,sujet,surnom,texte' && Object.keys(f.reponses[0]).sort().join() === 'a_moi,ia,id,surnom,texte', f)
+ok('ni compteur ni identifiant dans la pensée', Object.keys(f).sort().join() === 'a_moi,cree_le,echo,echos,genre,id,options,reponses,resultat,sujet,surnom,texte,verrou,vote' && Object.keys(f.reponses[0]).sort().join() === 'a_moi,auteur,ia,id,surnom,texte', f)
 const [rA, rC] = f.reponses.map(x => x.id)
 r = await rpc('supprimer', { p_id: pb }, C); ok('C ne supprime pas la pensée de B', r.s >= 400, r)
 r = await rpc('supprimer', { p_id: rA }, C); ok('C ne supprime pas la réponse de A', r.s >= 400, r)
@@ -219,7 +219,7 @@ await rpc('bloquer', { p_id: pd }, C)
 ok('blocage : ni C ni D ne se voient', !await voit(C, pd, 'tout') && (await rpc('lire_pensee', { p_id: pd }, C)).d === null && !!await voit(E, pd, 'tout'))
 r = await rpc('repondre', { p_pensee: pd, p_texte: 'x' }, C); ok('réponse impossible après un blocage', r.s >= 400, r)
 ok('blocage : jamais associés', !await reunir(C, D))
-r = (await rpc('mes_blocages', {}, C)).d; ok('C voit qui il a bloqué ; D n\'en sait rien', r.length === 1 && r[0].surnom === 'D' + n && (await rpc('mes_blocages', {}, D)).d.length === 0, r)
+r = (await rpc('mes_blocages', {}, C)).d; ok('C voit qui il a bloqué ; D n\'en sait rien', r.length === 1 && /^[A-Z][a-z]+_[a-z]+\d*$/.test(r[0].surnom) && !JSON.stringify(r).includes('D' + n) && (await rpc('mes_blocages', {}, D)).d.length === 0, r)
 await rpc('debloquer', { p_id: r[0].id }, D); ok('D ne peut pas lever ce blocage', (await rpc('mes_blocages', {}, C)).d.length === 1)
 await rpc('debloquer', { p_id: r[0].id }, C); ok('C débloque D', !!await voit(C, pd, 'tout'))
 q = await reunir(E, M); await rpc('bloquer', { p_id: q }, E); ok('bloquer ferme la conversation', typeof q === 'string' && await lire(M, q) === null)
@@ -281,6 +281,65 @@ r = await compte('suppression', { mot_de_passe: P }, { jeton: D }); ok('D suppri
   r = await entrer('Bulle', P); ok('personne ne se connecte comme Bulle', r.s === 403, r)
   await sql("update limites set n = 3000 where cle = 'tous' and action = 'ia'"); r = await dire('Limite du jour', true, A2); ok('limite du jour : silence', r.s === 200 && !vu.length && !r.l.length, r)
   await sql("delete from limites where action = 'ia'"); r = await regler({ active: false }); ok('M éteint Bulle', r.d.active === false && r.d.cle, r); await sql("delete from reglages where cle = 'ia'"); faux.close(); faux.closeAllConnections() }
+
+// Débats : surnoms par discussion, votes, sondages, question du jour, « moi aussi », salons, confessions
+{ const pub = async (x, j) => { await sql("delete from limites where action in ('pensee', 'confession', 'reponse_min', 'salon_min')"); return rpc('publier', { p_sujet: 'sport', ...x }, j) }, lis = async (id, j) => (await rpc('lire_pensee', { p_id: id }, j)).d
+  const dit = (id, t, j) => rpc('repondre', { p_pensee: id, p_texte: t }, j), vote = (id, c, j) => rpc('voter', { p_id: id, p_choix: c }, j), FORME = /^[A-Z][a-z]+_[a-z]+\d*$/
+  const mur = async (s, j) => (await Promise.all([0, 1, 2, 3, 4, 5].map(i => rpc('mur', { p_sujet: s, p_page: i }, j)))).flatMap(z => z.d)
+  const idc = await idDe('C'), nomsComptes = (await sql('select surnom from profils where surnom like $1', '%' + n)).map(x => x.surnom), fuit = d => nomsComptes.some(x => JSON.stringify(d).includes(x)) || [ida, idc].some(x => JSON.stringify(d).includes(x))
+  await sql('update profils set avertissements = 0, suspendu = false where id = any ($1)', [[ida, idc]]); await sql("delete from limites where action like 'reponse%'")
+  const p1 = (await pub({ p_texte: 'Le café du matin est une arnaque' }, C)).d, p2 = (await pub({ p_texte: 'Le thé aussi' }, C)).d; await dit(p1, 'Pas vrai', A2); await dit(p1, 'Si', C); await dit(p2, 'Bof', A2)
+  let x = await lis(p1, A2), y = await lis(p2, A2)
+  ok('surnoms tirés au hasard, jamais ceux des comptes', FORME.test(x.surnom) && x.reponses.every(z => FORME.test(z.surnom)) && !fuit(x) && !fuit((await mur('tout', A2))), x)
+  ok('même personne, autre discussion : autre surnom', x.surnom !== y.surnom || x.reponses[0].surnom !== y.reponses[0].surnom, [x, y]); ok('même surnom dans toute une discussion', x.reponses[1].surnom === x.surnom && x.reponses[0].surnom !== x.surnom, x)
+  ok('badge « Auteur » sur ses réponses seulement', x.reponses[1].auteur === true && x.reponses[0].auteur === false, x)
+  ok('avant le vote : choix visibles, résultat caché', x.options.length === 2 && x.vote === null && x.resultat === null, x)
+  r = await vote(p1, 1, A2); ok('après le vote : résultat en pourcentages', r.d.join() === '0,100', r); x = await lis(p1, B); ok('le résultat reste caché à qui n\'a pas voté', x.resultat === null && !JSON.stringify(x).includes('100'), x)
+  await vote(p1, 0, M); r = await vote(p1, 0, A2); ok('on peut changer son vote, sans voter deux fois', r.d.join() === '100,0' && (await sql('select 1 from votes where pensee = $1', p1)).length === 2, r)
+  ok('l\'auteur voit le résultat mais ne vote pas', (await lis(p1, C)).resultat?.join() === '100,0' && (await vote(p1, 0, C)).s === 400)
+  for (const c of [-1, 2, null, 'x']) { r = await vote(p1, c, A2); ok('choix inconnu refusé : ' + c, r.s === 400, r) }
+  r = await vote(p1, 0); ok('vote refusé à un visiteur', r.s === 401, r)
+  // Sondages
+  r = await pub({ p_texte: 'Qui est le plus rapide ?', p_options: ['Mbappé', ' Bale ', '', ''] }, C); const so = r.d; x = (await mur('sport', A2)).find(z => z.id === so); ok('sondage sur le mur, résultat caché', x?.genre === 'sondage' && x.options.join() === 'Mbappé,Bale' && x.resultat === null, x)
+  await vote(so, 0, A2); await vote(so, 1, C); x = (await mur('sport', A2)).find(z => z.id === so); ok('sondage : l\'auteur vote, résultat sur le mur après le vote', x.resultat.join() === '50,50' && x.vote === 0, x)
+  for (const o of [['Seul'], ['A', 'B', 'C', 'D', 'E'], ['Oui', 'oui'], ['Kevin', 'Sandrine'], ['699 12 34 56', 'Non'], ['x'.repeat(41), 'Non'], 'texte']) { r = await pub({ p_texte: 'Sondage ?', p_options: o }, C); ok('sondage refusé : ' + JSON.stringify(o).slice(0, 40), r.s === 400, r) }
+  await rpc('signaler', { p_id: so, p_motif: 'insultes' }, A2); ok('la copie du signalement contient les choix', (await sql('select copie from signalements where cible = $1', so))[0].copie.includes('Mbappé / Bale'))
+  // Détresse
+  const de = (await pub({ p_texte: 'Jai plus envie de vivre', p_vote: true }, C)).d; x = await lis(de, A2); ok('détresse : ni vote ni « moi aussi », même si le téléphone le demande', x.options === null && (await vote(de, 0, A2)).s === 400 && (await rpc('moi_aussi', { p_id: de }, A2)).s === 400, x)
+  // Moi aussi
+  r = await rpc('moi_aussi', { p_id: p1 }, A2); ok('« moi aussi » : première fois', r.d === true, r); x = await lis(p1, C); ok('seul l\'auteur l\'apprend, sans savoir qui', x.echos === 1 && !fuit(x) && (await lis(p1, B)).echos === null && (await lis(p1, A2)).echo === true, x)
+  await rpc('moi_aussi', { p_id: p1 }, M); await rpc('moi_aussi', { p_id: p1 }, B); ok('à partir de deux : « plusieurs », sans nombre exact', (await lis(p1, C)).echos === 2)
+  r = await rpc('moi_aussi', { p_id: p1 }, A2); ok('retirer ne prévient pas l\'auteur', r.d === false && (await lis(p1, A2)).echo === false, r); r = await rpc('moi_aussi', { p_id: p1 }, A2); ok('remettre ne le prévient pas une deuxième fois', r.d === false, r)
+  r = await rpc('moi_aussi', { p_id: p1 }, C); ok('pas de « moi aussi » sur sa propre pensée', r.s === 400, r)
+  await sql("insert into appareils select 'https://fcm.googleapis.com/essai' || $2, $1, empreinte, $3, $4 from sessions where membre = $1 limit 1", idc, n, 'B'.repeat(87), 'a'.repeat(22)); r = await sql("select adresse from a_prevenir('moi_aussi', $1, $2)", p1, ida); ok('« moi aussi » : l\'auteur est prévenu', r.length === 1, r); await sql('delete from appareils where membre = $1', idc)
+  // Suivante
+  const vus = []; for (let i = 0; i < 60; i++) { r = await rpc('suivante', { p_id: vus[vus.length - 1] || p1, p_vus: vus }, M); if (!r.d) break; vus.push(r.d) }
+  const g = await sql('select genre, auteur from pensees where id = any ($1)', [vus]); ok('pensée suivante : jamais deux fois la même, ni les siennes, puis plus rien', vus.length > 1 && new Set(vus).size === vus.length && r.d === null && g.every(z => ['pensee', 'sondage'].includes(z.genre)), { r, g })
+  // Question du jour
+  r = await rpc('aujourdhui', {}, A2); const q = r.d.question; ok('question du jour', q?.genre === 'question' && q.verrou === true && q.reponses === undefined, r); r = await Promise.all([A2, C, M].map(j => rpc('aujourdhui', {}, j))); ok('la même pour tous, créée une seule fois', r.every(z => z.d.question.id === q.id) && (await sql('select 1 from pensees where jour is not null')).length === 1)
+  await sql('update pensees set options = null where id = $1', q.id); await dit(q.id, 'Ma réponse secrète', C); x = await lis(q.id, A2); ok('réponses cachées avant d\'avoir répondu', x.verrou && x.reponses.length === 0 && !JSON.stringify(x).includes('secrète'), x)
+  await dit(q.id, 'La mienne', A2); x = await lis(q.id, A2); ok('réponses visibles après avoir répondu', !x.verrou && x.reponses.length === 2, x)
+  await sql("update pensees set options = array['Mbappé', 'Bale'] where id = $1", q.id); await vote(q.id, 1, M); x = await lis(q.id, M); ok('question en sondage : voter ouvre les réponses', !x.verrou && x.reponses.length === 2 && x.resultat.join() === '0,100', x)
+  ok('la question ne se bloque pas et ne se signale pas', (await rpc('bloquer', { p_id: q.id }, A2)).s === 400 && (await rpc('signaler', { p_id: q.id, p_motif: 'insultes' }, A2)).s === 400); ok('absente du mur', !(await mur('tout', A2)).some(z => z.id === q.id))
+  r = await entrer('Equipe_Anonymous', P); ok('personne ne se connecte comme l\'équipe', r.s === 403, r)
+  // Salons
+  r = (await rpc('salons', {}, A2)).d; ok('six salons par thème', r.map(z => z.nom).join() === 'Amour,Travail et argent,Famille,Études,Foi,Sport', r); const sa = r[0].id
+  await dit(sa, 'Salut, appelle le 699 12 34 56', A2); await dit(sa, 'Bonsoir', C); x = await lis(sa, C); ok('salon : messages filtrés, surnoms du salon', x.genre === 'salon' && x.reponses.length >= 2 && !JSON.stringify(x).includes('699') && !fuit(x), x)
+  await rpc('signaler', { p_id: x.reponses[x.reponses.length - 2].id, p_motif: 'contacts' }, C); ok('un message de salon se signale', (await lis(sa, C)).reponses.length === x.reponses.length - 1)
+  await sql("update reponses set cree_le = now() - interval '8 days' where pensee = $1", sa); await sql('select menage()'); ok('salon : messages effacés après 7 jours', (await lis(sa, A2)).reponses.length === 0); ok('personne ne supprime un salon', (await rpc('supprimer', { p_id: sa }, A2)).s === 400)
+  // Confessions de 21 h
+  const heure = async h => (await sql("select confessions_ouvertes(('2027-01-05 ' || $1)::timestamp at time zone 'Africa/Douala') as o", h))[0].o; ok('ouvertes de 21 h à minuit, heure du Cameroun', !await heure('20:59') && await heure('21:00') && await heure('23:59') && !await heure('00:00'))
+  const [{ d: avant }] = await sql("select pg_get_functiondef('confessions_ouvertes(timestamptz)'::regprocedure) as d"), force = v => sql(`create or replace function public.confessions_ouvertes(p timestamptz default now()) returns boolean language sql stable set search_path = '' as 'select ${v}'`)
+  try { await force(false); r = await pub({ p_texte: 'Trop tôt', p_confession: true }, C); ok('confession refusée hors horaire', r.s === 400 && /21 h/.test(r.d.message), r)
+    await force(true); const c1 = (await pub({ p_texte: 'Je mens sur mon salaire', p_confession: true }, C)).d; r = (await mur('21h', A2)); ok('confession dans sa liste seulement', r.some(z => z.id === c1 && z.genre === 'confession') && !(await mur('tout', A2)).some(z => z.id === c1) && !(await mur('confessions', A2)).some(z => z.id === c1), r)
+    await rpc('publier', { p_sujet: 'sport', p_texte: 'Deux', p_confession: true }, C); r = await rpc('publier', { p_sujet: 'sport', p_texte: 'Trois', p_confession: true }, C); ok('deux confessions par soir au plus', r.s === 400, r)
+    await sql("update pensees set expire = now() - interval '1 second' where id = $1", c1); ok('après 24 heures : plus visible, plus de réponse', !await lis(c1, A2) && (await dit(c1, 'Trop tard', A2)).s === 400 && !(await mur('21h', A2)).some(z => z.id === c1))
+    await sql('select menage()'); ok('puis effacée, surnoms compris', !(await sql('select 1 from pensees where id = $1', c1)).length && !(await sql('select 1 from pseudos where fil = $1', c1)).length)
+  } finally { await sql(avant) }
+  // Trois signalements
+  const p3 = (await pub({ p_texte: 'Texte très signalé' }, C)).d, tous = await sql("select id from profils where role = 'membre' and id <> all ($1) limit 3", [[idc, ida]])
+  const plainte = i => sql("insert into signalements (par, vise, cible, origine, motif, copie) values ($1, $2, $3, 'pensee', 'insultes', 'x')", tous[i].id, idc, p3); await plainte(0); await plainte(1); ok('deux signalements : encore visible', !!await lis(p3, A2))
+  if (tous[2]) await plainte(2); else await rpc('signaler', { p_id: p3, p_motif: 'insultes' }, M); ok('trois signalements : caché en attendant la modération', !await lis(p3, A2) && !(await mur('tout', A2)).some(z => z.id === p3) && !!await lis(p3, C)); await rpc('traiter', { p_cible: p3, p_surnom: 'C' + n, p_decision: 'classer' }, M); ok('classé par la modération : de nouveau visible', !!await lis(p3, A2)) }
 
 // Suppression
 r = await compte('suppression', { mot_de_passe: P }, {}); ok('suppression refusée à un visiteur', r.s === 401, r)

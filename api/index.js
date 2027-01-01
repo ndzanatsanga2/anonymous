@@ -9,7 +9,8 @@ base.on('error', e => console.error('base', e.code)) // connexion inactive ferm�
 // Fonctions SQL que l'application peut appeler. Chacune vérifie elle-même le compte et les droits.
 const LIGNES = ['mur', 'mes_conversations', 'conversations_finies', 'mes_blocages', 'a_traiter', 'suspendus']
 const VALEUR = ['moi', 'choisir_sujets', 'publier', 'repondre', 'supprimer', 'masquer', 'signaler', 'lire_pensee', 'chercher', 'arreter_recherche',
-  'ecrire', 'decider', 'quitter', 'lire_conversation', 'bloquer', 'debloquer', 'traiter', 'lever_suspension', 'avertissement_lu', 'accepter_conditions']
+  'ecrire', 'decider', 'quitter', 'lire_conversation', 'bloquer', 'debloquer', 'traiter', 'lever_suspension', 'avertissement_lu', 'accepter_conditions',
+  'voter', 'moi_aussi', 'suivante', 'aujourdhui', 'salons']
 const COOKIE = '__Host-session', JOUR = 86400
 
 class Refus extends Error { constructor(m, statut = 400) { super(m); this.statut = statut } }
@@ -55,20 +56,14 @@ async function connecte(req) {
 }
 
 // L'application donne les surnoms, pour que personne ne mette son vrai nom. La preuve montre que le surnom vient d'ici.
-// Mots sans accent, et adjectifs identiques au masculin et au féminin.
-const NOMS = `Abricot Ananas Balafon Bambou Baobab Boussole Brume Cactus Cannelle Cascade Citron Colline Corail Corbeau Crocus Dauphin Domino Dragon Faucon Flamme Galaxie Gazelle Gingembre
-  Girafe Goyave Hibou Horizon Jongleur Kiwi Koala Kora Lagune Lama Lanterne Licorne Loutre Lynx Mangue Moustache Mouton Ninja Nuage Orage Panda Papaye Papillon Parapluie Pinceau Pingouin Pirate
-  Pixel Plume Puzzle Renard Robot Ruisseau Sable Safran Satellite Savane Sentier Soleil Tambour Tigre Tonnerre Tortue Toupie Trompette Tulipe Vague Valise Violon Volcan Voyage Wagon Zigzag`.split(/\s+/)
-const ADJECTIFS = `agile aimable bizarre brave calme comique cosmique habile immense insolite invisible jaune libre lunaire magique mauve minuscule mystique nocturne noble nomade
-  orange paisible polaire rapide rare rebelle rouge sage sauvage solaire solitaire sombre souple stable timide tranquille unique`.split(/\s+/)
 const preuve = s => createHmac('sha256', process.env.DATABASE_URL).update('surnom ' + s).digest('base64url')
-const tirer = l => l[randomInt(l.length)]
 
 const COMPTE = {
   async proposer_surnoms(a, ip) {
     await limite(ip, 'proposer', 1000, 3600, HEURE)
     // Un nombre s'ajoute seulement si le surnom simple est déjà pris.
-    const essais = Array.from({ length: 12 }, () => { const s = tirer(NOMS) + '_' + tirer(ADJECTIFS); return [s, s + randomInt(2, 69), s + randomInt(100, 1000)] })
+    const tires = (await base.query('select public.surnom_au_hasard() as s from generate_series(1, 12)')).rows
+    const essais = tires.map(({ s }) => [s, s + randomInt(2, 69), s + randomInt(100, 1000)])
     const { rows } = await base.query('select lower(surnom) as s from public.profils where lower(surnom) = any ($1)', [essais.flat().map(s => s.toLowerCase())])
     const pris = new Set(rows.map(r => r.s)), libres = new Set(essais.map(l => l.find(s => s.length <= 20 && !pris.has(s.toLowerCase()))).filter(Boolean))
     return { d: [...libres].map(surnom => ({ surnom, preuve: preuve(surnom) })) }
@@ -151,7 +146,7 @@ COMPTE.desabonner = async (a, ip, req) => {
   return { d: true }
 }
 // Ni surnom ni texte : le message dit seulement de quoi il s'agit. Une erreur ici ne bloque jamais l'action.
-const AVIS = { ecrire: 'p_id', repondre: 'p_pensee', signaler: 'p_id' }
+const AVIS = { ecrire: 'p_id', repondre: 'p_pensee', signaler: 'p_id', moi_aussi: 'p_id' }
 async function prevenir(f, id, membre) {
   try {
     const { rows } = await base.query('select * from public.a_prevenir($1, $2, $3)', [f, id, membre]); if (!rows.length) return
@@ -315,8 +310,9 @@ export async function POST(req) {
     if (!LIGNES.includes(f) && !VALEUR.includes(f)) throw new Refus('Action inconnue.', 404)
     const m = await connecte(req); if (!m) throw new Refus('Reconnecte-toi.', 401)
     if (Date.now() - menageLe > 6e4) await menage()
+    if (f === 'publier') a.p_vote = !enDetresse(String(a.p_texte)) // décidé ici, jamais par le téléphone
     const res = await appeler(f, a, m)
-    if (AVIS[f]) await enFond(prevenir(f, a[AVIS[f]], m))
+    if (AVIS[f] && (f !== 'moi_aussi' || res === true)) await enFond(prevenir(f, a[AVIS[f]], m))
     if (f === 'publier' && a.ia === true || f === 'repondre') await enFond(bulle(f === 'publier' ? res : a.p_pensee, m, f === 'repondre'))
     return rep({ d: res })
   } catch (e) {

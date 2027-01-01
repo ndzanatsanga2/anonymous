@@ -8,6 +8,9 @@ const LIENS = '<small class="liens"><a href="conditions.html" target="_blank">Co
 const MOTIFS = { insultes: 'Insultes ou harcèlement', argent: 'Demande d\'argent', contacts: 'Partage ou demande de contacts', mineur: 'Semble mineur', danger: 'Menace ou danger' }
 let moi = null, panne = '', code = '', nomCode = '', noms = [], attend = null, regIa = null, choix = [], toastT
 let liste = null, suite = false, num = 0, filtre = '', murY = 0, murLe = 0, fil = null, sujetEcrit = '', brouillon = {}
+// jour : question du jour et confessions. mode : ce qu'on écrit. apres : pensée ouverte par un lien partagé, à montrer après la connexion.
+let jour = null, salons = null, mode = 'pensee', vus = [], apres = ''
+const arrivee = () => { const p = apres; apres = ''; return p || 'mur' }
 // Conversations. « decalage » corrige l'horloge du téléphone avec celle du serveur.
 let convs = null, conv = null, decalage = 0, cherche = 0, nouveau = false, finies = [], bloques = null, dossiers = null, exclus = [], lecture = 0, bouge = 0, reluLe = 0
 const ETAPES = [['5 minutes', 3e5, 6e4], ['1 heure', 36e5, 6e5], ['24 heures', 864e5, 72e5], ['permanente']]
@@ -41,7 +44,7 @@ async function rpc(f, a = {}) {
   if (r.status === 401 && moi) { vider(); moi = null; aller('accueil') }
   throw Object.assign(Error(d.erreur || 'Le service a un problème. Réessaie dans un instant.'), { statut: r.status })
 }
-function vider() { liste = fil = convs = conv = null; cherche = 0; nouveau = false; bloques = dossiers = null; finies = []; brouillon = {}; filtre = '' }
+function vider() { liste = fil = convs = conv = jour = salons = null; mode = 'pensee'; vus = []; cherche = 0; nouveau = false; bloques = dossiers = null; finies = []; brouillon = {}; filtre = '' }
 async function charger() {
   vider()
   try { moi = await rpc('moi') } catch (x) { if (x.statut !== 401) throw x; moi = null }
@@ -104,7 +107,8 @@ function tic() {
 }
 
 async function chargerMur(n = 0) {
-  const f = filtre, d = await rpc('mur', { p_sujet: f || null, p_page: n })
+  const f = filtre, [d, j] = await Promise.all([rpc('mur', { p_sujet: f || null, p_page: n }), n ? jour : rpc('aujourdhui').catch(() => jour)])
+  jour = j
   if (f !== filtre) return // un autre filtre a été choisi entre-temps
   const vus = new Set(n ? liste.map(t => t.id) : [])
   liste = [...(n ? liste : []), ...d.filter(t => !vus.has(t.id))]; num = n; suite = d.length === 20; murLe = Date.now()
@@ -151,20 +155,54 @@ const puces = l => `<div class="chips choix">${l.map(k => `<button type="button"
 const aEnregistrer = () => choix.length && [...choix].sort().join() !== [...(moi?.sujets || [])].sort().join()
 
 const points = (id, moi_, qui) => `<button class="ic" data-a="options:${id}:${moi_ ? 1 : ''}" aria-label="Options pour le texte de ${esc(qui)}"><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></button>`
-const carte = (t, seule) => `<article class="th ${sombre(t.surnom)}"><div class="who">${motif(t.surnom, 46)}<span>${esc(t.surnom)}<br><i>${SUJETS[t.sujet] || 'Nouveau sujet'}, ${quand(t.cree_le)}</i></span>${points(t.id, t.a_moi, t.surnom)}</div><p class="big">${esc(t.texte)}</p>${seule ? '' : `<button class="verre" data-a="go:pensee-${t.id}">Lire et répondre</button>`}</article>`
-const suiteFil = () => carte(fil, 1) + fil.reponses.map(r => `<div class="re">${visage(r, 36)}<div><b>${esc(r.surnom)}</b>${r.ia ? ' <i class="ia">IA</i>' : ''}<p>${esc(r.texte)}</p></div>${points(r.id, r.a_moi, r.surnom)}</div>`).join('') + (attend?.id === fil.id ? `<div class="re" role="status">${visage({ ia: 1 }, 36)}<div><b>Bulle</b> <i class="ia">IA</i><p class="ecrit">écrit…</p></div></div>` : fil.reponses.length ? '' : '<p class="pad"><small>Pas encore de réponse.</small></p>')
+const typo = t => esc(t).replace(/ ([?!:;»])/g, '\u00a0$1') // pas de « ? » seul à la ligne
+const qui = t => `${esc(t.surnom)}${t.a_moi ? ' <small>(toi)</small>' : ''}`
+// Les choix à voter. Les pourcentages n'arrivent du serveur qu'après le vote, ou pour l'auteur.
+const choixVote = t => !t.options ? '' : `<div class="votes" role="group" aria-label="Voter">${t.options.map((o, i) => `<button data-a="voter:${t.id}:${i}" aria-pressed="${t.vote === i}" ${t.a_moi && t.genre !== 'sondage' ? 'disabled' : ''}>${t.resultat ? `<svg viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect width="${t.resultat[i]}" height="10"/></svg>` : ''}<span>${esc(o)}</span>${t.resultat ? `<b>${t.resultat[i]} %</b>` : ''}</button>`).join('')}</div>${t.a_moi && !t.resultat ? '<small class="clair">Tu verras ici ce que les autres en pensent.</small>' : ''}`
+const carte = (t, seule) => `<article class="th ${sombre(t.surnom)}"><div class="who">${motif(t.surnom, 46)}<span>${qui(t)}${seule && t.a_moi ? ' <i class="au">Auteur</i>' : ''}<br><i>${t.genre === 'confession' ? 'Confession de 21 h' : SUJETS[t.sujet] || 'Nouveau sujet'}, ${quand(t.cree_le)}</i></span>${points(t.id, t.a_moi, t.surnom)}</div><p class="big">${typo(t.texte)}</p>${seule || t.genre === 'sondage' ? choixVote(t) : ''}${seule ? actes(t) : `<button class="verre" data-a="go:pensee-${t.id}">Lire et répondre</button>`}</article>`
+// Sans vote possible, le serveur a repéré une détresse : ni vote, ni « moi aussi », ni partage.
+const actes = t => t.genre !== 'question' && !t.options ? '' : `${t.echos ? `<small class="clair">${t.echos > 1 ? 'Plusieurs personnes se reconnaissent' : 'Quelqu\'un se reconnaît'} dans ta pensée.</small>` : ''}<div class="chips">${!t.a_moi && ['pensee', 'confession'].includes(t.genre) ? `<button class="verre" data-a="moiAussi" aria-pressed="${t.echo}">Moi aussi</button>` : ''}${t.genre === 'confession' ? '' : '<button class="verre" data-a="partager">Partager</button>'}</div>`
+const carteJour = (q, seule) => `<article class="th jour"><div class="who"><span>Question du jour</span></div><p class="big">${typo(q.texte)}</p>${choixVote(q)}${seule ? actes(q) : `<button class="verre" data-a="go:pensee-${q.id}">${!q.verrou ? 'Lire les réponses' : q.options ? 'Répondre' : 'Répondre pour lire les autres'}</button>`}</article>`
+const LUNE = '<span class="mo lune"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14a8 8 0 1 1-10-10 7 7 0 0 0 10 10Z"/></svg></span>'
+const hautMur = () => !jour ? '' : filtre === '21h' ? `<div class="banniere"><h2>Confessions de 21 h</h2><p>${jour.ouvertes ? 'C\'est ouvert jusqu\'à minuit.' : 'On peut écrire de 21 h à minuit, heure du Cameroun.'} Chaque confession disparaît après 24 heures.</p>${jour.ouvertes ? '<button class="go" data-a="confier">Me confesser</button>' : ''}</div>`
+  : filtre && filtre !== 'tout' ? '' : `${jour.question ? carteJour(jour.question) : ''}<button class="rang" data-a="filtre:21h">${LUNE}<span><b>Confessions de 21 h</b><small>${jour.ouvertes ? '<strong>Ouvert jusqu\'à minuit</strong>' : jour.a_lire ? 'À lire avant qu\'elles disparaissent' : 'Ouvre ce soir à 21 h'}</small></span></button>`
+const reponse = r => `<div class="re">${visage(r, 36)}<div><b>${qui(r)}</b>${r.ia ? ' <i class="ia">IA</i>' : r.auteur ? ' <i class="au">Auteur</i>' : ''}<p>${esc(r.texte)}</p></div>${points(r.id, r.a_moi, r.surnom)}</div>`
+const suiteFil = () => fil.genre === 'salon' ? `<p class="note pad">Ici, tout le monde se parle. Les messages disparaissent après 7 jours.</p>${fil.reponses.map(reponse).join('') || '<p class="note">Personne n\'a encore parlé. Lance la discussion.</p>'}`
+  : (fil.genre === 'question' ? carteJour(fil, 1) : carte(fil, 1)) + fil.reponses.map(reponse).join('') + (attend?.id === fil.id ? `<div class="re" role="status">${visage({ ia: 1 }, 36)}<div><b>Bulle</b> <i class="ia">IA</i><p class="ecrit">écrit…</p></div></div>` : fil.reponses.length ? '' : `<p class="pad"><small>${fil.verrou ? `${fil.options ? 'Vote ou réponds' : 'Réponds'} pour lire ce que les autres ont dit.` : 'Pas encore de réponse.'}</small></p>`) + '<div class="pad"><button class="alt" data-a="suivante">Pensée suivante</button></div>'
+// Redessine la pensée sans toucher au texte en cours de saisie.
+function majFil(fin) { const z = $('.scr'); if (page() !== 'pensee' || !fil || !z) return; const y = z.scrollTop, bas = fin || fil.genre === 'salon' && z.scrollHeight - y - z.clientHeight < 120; z.innerHTML = suiteFil(); z.scrollTop = bas ? 1e9 : y }
+
+// Image à partager : le texte, jamais le surnom ni le personnage.
+async function image(t) {
+  try { await Promise.all([document.fonts.load('500 60px Archivo'), document.fonts.load('600 40px Figtree')]) } catch {}
+  const c = document.createElement('canvas'), x = c.getContext('2d'), L = c.width = 1080, H = c.height = 1920
+  const boite = (X, Y, l, h, r, teinte) => { x.fillStyle = teinte; x.beginPath(); x.moveTo(X + r, Y); x.arcTo(X + l, Y, X + l, Y + h, r); x.arcTo(X + l, Y + h, X, Y + h, r); x.arcTo(X, Y + h, X, Y, r); x.arcTo(X, Y, X + l, Y, r); x.fill() }
+  const rond = (X, Y, r, teinte) => { x.fillStyle = teinte; x.beginPath(); x.arc(X, Y, r, 0, 7); x.fill() }
+  const lignes = (texte, large) => texte.split('\n').flatMap(p => { const l = ['']; for (let m of p.split(' ')) { while (x.measureText(m).width > large) { let k = m.length; while (k > 1 && x.measureText(m.slice(0, k)).width > large) k--; l.push(m.slice(0, k)); m = m.slice(k) } const essai = l[l.length - 1] ? l[l.length - 1] + ' ' + m : m; if (x.measureText(essai).width > large) l.push(m); else l[l.length - 1] = essai } return l.filter((v, i) => v || !i) })
+  x.fillStyle = '#ff5c35'; x.fillRect(0, 0, L, H); x.textBaseline = 'middle'; x.textAlign = 'left'
+  x.save(); x.translate(430, 190); x.scale(2.2, 2.2); x.fillStyle = '#170b09'; x.fill(new Path2D('M50 14c22 0 38 14 38 33S72 80 50 80c-3 0-7 0-10-1L22 90l3-18C17 66 12 57 12 47 12 28 28 14 50 14Z'))
+  for (const k of [35.5, 64.5]) { rond(k, 47, 13, '#fff3e6'); rond(k + 4.5, 43, 6.5, '#170b09') } x.restore()
+  const o = t.genre === 'sondage' || t.genre === 'question' ? t.options || [] : []; let taille = 84, l
+  do { taille -= 4; x.font = `500 ${taille}px Archivo, sans-serif`; l = lignes(t.texte.replace(/ ([?!:;»])/g, '\u00a0$1'), 760) } while (taille > 40 && l.length * taille * 1.3 > 820 - o.length * 110)
+  const corps = l.length * taille * 1.3, h = corps + (o.length ? o.length * 110 + 30 : 0) + 160, y = 880 - h / 2
+  boite(80, y, 920, h, 70, '#f4eee7'); x.fillStyle = '#17100c'; l.forEach((v, i) => x.fillText(v, 160, y + 80 + (i + .5) * taille * 1.3))
+  x.textAlign = 'center'; o.forEach((v, i) => { const Y = y + 110 + corps + i * 110; boite(160, Y, 760, 90, 45, '#e5dbd0'); x.fillStyle = '#17100c'; x.font = '600 38px Figtree, sans-serif'; x.fillText(v, L / 2, Y + 47, 700) })
+  x.fillStyle = '#170b09'; x.font = '500 62px Archivo, sans-serif'; x.fillText('Et toi, tu en penses quoi ?', L / 2, 1480, 940)
+  x.font = '600 38px Figtree, sans-serif'; x.fillText('Réponds sans donner ton nom', L / 2, 1560); boite(140, 1620, 800, 96, 48, '#170b09'); x.fillStyle = '#fff3e6'; x.fillText(location.host, L / 2, 1670, 740)
+  return c
+}
 const reglageIa = () => `<h3 class="t">Bulle, l'IA</h3><section class="dossier"><p>${!regIa.cle ? 'Il manque la clé Groq.' : regIa.active ? 'Bulle est allumée.' : 'La clé est enregistrée. Bulle est éteinte.'}</p>${regIa.essai ? `<p class="copie">« J'ai raté mon entretien ce matin, je me sens nul. »<br><b>Bulle :</b> ${esc(regIa.essai)}</p>` : ''}${regIa.cle ? `<div class="chips"><button class="chip" data-a="allumer:${regIa.active ? 0 : 1}">${regIa.active ? 'Éteindre' : 'Allumer'} Bulle</button></div>` : ''}<form data-f="cleIa"><label for="cle-ia">${regIa.cle ? 'Changer la clé' : 'Clé Groq'}</label><input id="cle-ia" type="password" autocomplete="off" autocapitalize="none" required><button class="go">Enregistrer et essayer</button></form><small>La clé reste sur le serveur. Personne ne peut la relire ici.</small></section>`
 const onglets = p => `<nav aria-label="Principal">${[['mur', 'Mur', 'M4 5h16M4 12h16M4 19h10'], ['salon', 'Salon', 'M12 3a9 9 0 1 0 9 9M12 8a4 4 0 1 0 4 4M17 3l4 4M21 3l-4 4'], ['conversations', 'Conversations', 'M4 5h16v11H10l-5 4v-4H4z'], ['profil', 'Profil', 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1-4 4-6 8-6s7 2 8 6']].map(([k, n, d]) => `<button data-a="go:${k}" class="${k === 'conversations' && nouveau ? 'neuf' : ''}" ${p === k ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>${n}</button>`).join('')}</nav>`
 
 const V = {
-  mur: () => `<header class="top"><h1>Le mur<small>Libre et sans nom</small></h1><button class="ic" data-a="actualiser" aria-label="Actualiser"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7L20 8.500M20 4v4.500h-4.500"/></svg></button><button class="go" data-a="go:ecrire">Écrire</button></header><div class="chips file">${[['', 'Pour moi'], ['tout', 'Tout'], ...rangs().map(k => [k, SUJETS[k]])].map(([k, v]) => `<button class="chip" data-a="filtre:${k}" aria-pressed="${filtre === k}">${v}</button>`).join('')}</div><div class="scr">${err}${!liste ? '<p class="pad">Chargement…</p>' : liste.map(t => carte(t)).join('') || `<div class="pad"><h2>Rien ici pour le moment</h2><p>Écris la première pensée, ou regarde tous les sujets.</p></div>`}${liste && suite ? '<div class="pad"><button class="alt" data-a="plus">Voir plus</button></div>' : ''}</div>`,
+  mur: () => `<header class="top"><h1>Le mur<small>Libre et sans nom</small></h1><button class="ic" data-a="actualiser" aria-label="Actualiser"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7L20 8.500M20 4v4.500h-4.500"/></svg></button><button class="go" data-a="go:ecrire">Écrire</button></header><div class="chips file">${[['', 'Pour moi'], ['tout', 'Tout'], ['21h', '21 h'], ...rangs().map(k => [k, SUJETS[k]])].map(([k, v]) => `<button class="chip" data-a="filtre:${k}" aria-pressed="${filtre === k}">${v}</button>`).join('')}</div><div class="scr">${err}${!liste ? '<p class="pad">Chargement…</p>' : hautMur() + (liste.map(t => carte(t)).join('') || (filtre === '21h' ? '<p class="pad">Aucune confession pour le moment.</p>' : `<div class="pad"><h2>Rien ici pour le moment</h2><p>Écris la première pensée, ou regarde tous les sujets.</p></div>`))}${liste && suite ? '<div class="pad"><button class="alt" data-a="plus">Voir plus</button></div>' : ''}</div>`,
   conditions: () => affiche(bulle(72), `<div class="feuille"><h1>Nos conditions</h1><p>Anonymous a maintenant des conditions d'utilisation et une politique de confidentialité. Lis-les, puis accepte les conditions pour continuer.</p>${LIENS}${err}<button class="go" data-a="accepter">J'ai 18 ans ou plus et j'accepte</button><button class="alt" data-a="sortir">Se déconnecter</button><button class="txt bad" data-a="verif:suppression">Supprimer mon compte</button></div>`),
   panne: () => `<div class="salon">${vedette(bulle(150, 1))}<h1>Pas de connexion</h1><p>${esc(panne)}</p><button class="go" data-a="reessayer">Réessayer</button></div>`,
   suspendu: () => `<div class="salon">${vedette(bulle(150, 1))}<h1>Compte suspendu</h1><p>La modération a suspendu ce compte après un ou plusieurs signalements. Tu ne peux plus lire ni écrire.</p><button class="go" data-a="sortir">Se déconnecter</button><button class="txt" data-a="verif:suppression">Supprimer mon compte</button>${LIENS}</div>`,
   bloques: () => `${retour('Personnes bloquées', 'profil')}<div class="scr">${err}${!bloques ? '<p class="pad">Chargement…</p>' : bloques.map(b => `<div class="rang">${motif(b.surnom, 46)}<span><b>${esc(b.surnom)}</b></span><button class="alt" data-a="debloquer:${b.id}">Débloquer</button></div>`).join('') || '<p class="pad">Tu n\'as bloqué personne.</p>'}</div>`,
   moderation: () => `${retour('Modération', 'profil')}<div class="scr">${err}${!dossiers ? '<p class="pad">Chargement…</p>' : dossiers.map((d, i) => `<section class="dossier"><h3>${d.motifs.map(m => MOTIFS[m]).join(', ')}</h3><small>${{ pensee: 'Pensée', reponse: 'Réponse', conversation: 'Conversation' }[d.origine]} de ${esc(d.surnom || 'un compte supprimé')}, ${quand(d.cree_le)}.${d.plusieurs ? ' Signalé par plusieurs personnes.' : ''}${d.deja_averti ? ' Déjà averti.' : ''}</small><p class="copie">${esc(d.copie)}</p><div class="chips"><button class="chip" data-a="traiter:${i}:classer">Classer</button>${d.origine !== 'conversation' ? `<button class="chip" data-a="traiter:${i}:retirer">Retirer le texte</button>` : ''}${d.surnom ? `<button class="chip" data-a="traiter:${i}:avertir">Avertir</button><button class="chip bad" data-a="traiter:${i}:suspendre">Suspendre</button>` : ''}</div></section>`).join('') || '<p class="pad">Aucun signalement à traiter.</p>'}${exclus.length ? `<h3 class="t">Comptes suspendus</h3>${exclus.map(x => `<div class="rang"><span><b>${esc(x.surnom)}</b></span><button class="alt" data-a="lever:${esc(x.surnom)}">Rétablir</button></div>`).join('')}` : ''}${regIa ? reglageIa() : ''}</div>`,
   salon: () => cherche ? `<div class="salon" role="status">${vedette(`<div class="ondes"><i></i><i></i></div>${motif(moi.surnom, 150)}`)}<h1>On cherche quelqu'un</h1><p id="attente">Garde l'application ouverte. Rappel : ne donne ni nom, ni numéro, ni compte, ni adresse.</p><button class="txt" data-a="annuler">Annuler</button></div>`
-    : `<div class="salon">${vedette(`<div class="duo">${motif(moi.surnom, 132)}${INCONNU}</div>`)}<h1>Cinq minutes avec quelqu'un</h1><p>Une personne au hasard. Vous continuez seulement si vous le voulez tous les deux.</p>${err}<button class="go" data-a="commencer">Commencer une conversation</button></div>`,
+    : `<div class="salon">${vedette(`<div class="duo">${motif(moi.surnom, 132)}${INCONNU}</div>`)}<h1>Cinq minutes avec quelqu'un</h1><p>Une personne au hasard. Vous continuez seulement si vous le voulez tous les deux.</p>${err}<button class="go" data-a="commencer">Commencer une conversation</button>${salons ? `<h2>Salons par thème</h2><div>${salons.map(x => `<button class="rang large" data-a="go:pensee-${x.id}">${motif(x.nom, 46)}<span><b>${esc(x.nom)}</b><small>${x.dernier ? 'Dernier message ' + quand(x.dernier) : 'Lance la discussion'}</small></span></button>`).join('')}</div>` : ''}</div>`,
   conversations: () => {
     const rang = c => `<button class="rang" data-a="go:conv-${c.id}">${motif(c.surnom, 46)}<span><b>${esc(c.surnom)}</b><small>${c.nouveau ? '<strong>Nouveau message</strong>' : esc(c.apercu || 'Aucun message')}</small></span>${c.fin ? `<small data-fin="${esc(c.fin)}">${duree(reste(c))}</small>` : ''}</button>`
     const a = (convs || []).filter(c => c.etape < 3), b = (convs || []).filter(c => c.etape === 3)
@@ -173,22 +211,25 @@ const V = {
   conv: () => conv === null ? `${retour('Conversation', 'conversations')}${err}<p class="pad">Chargement…</p>`
     : !conv ? `<div class="salon">${vedette(bulle(150, 1))}<h1>Conversation terminée</h1><p>Elle a disparu pour vous deux, et vous ne serez plus associés. Tu peux encore la signaler pendant 24 heures.</p><button class="go" data-a="go:salon">Rencontrer quelqu'un d'autre</button><button class="txt" data-a="motifs:${esc(convId())}">Signaler</button><button class="txt" data-a="bloquer:${esc(convId())}">Bloquer cette personne</button><button class="txt" data-a="go:mur">Retour au mur</button></div>`
     : `<header class="top"><button class="ic" data-a="go:conversations" aria-label="Retour"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>${motif(conv.surnom, 36)}<h2>${esc(conv.surnom)}</h2>${conv.fin ? `<span class="temps" role="timer" data-fin="${esc(conv.fin)}"></span>` : ''}<button class="ic" data-a="menuConv" aria-label="Options"><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></button></header>${conv.fin ? '<div class="piste"><i id="jauge"></i></div>' : ''}<div class="scr" id="fil" aria-live="polite"></div><div id="accord"></div><form class="bar" data-f="message">${err}<textarea id="d-message" rows="1" maxlength="500" placeholder="Ton message" aria-label="Ton message" required>${esc(brouillon.message || '')}</textarea><button class="go">Envoyer</button></form>`,
-  ecrire: () => affiche(motif(moi.surnom, 76), `<form class="feuille" data-f="publier"><h1>Une pensée</h1><div><label for="d-pensee">Qu'est-ce que tu penses vraiment ?</label><textarea id="d-pensee" rows="6" maxlength="280" required>${esc(brouillon.pensee || '')}</textarea></div><b>Sujet</b><div class="chips">${rangs().filter(k => tous || moi.sujets.includes(k) || k === sujetEcrit).map(k => `<button type="button" class="chip" data-a="sujetEcrit:${k}" aria-pressed="${(sujetEcrit || moi.sujets[0]) === k}">${SUJETS[k]}</button>`).join('')}${tous || moi.sujets.length === Object.keys(SUJETS).length ? '' : '<button type="button" class="chip plus" data-a="tous">Autres sujets</button>'}</div>${avecBulle() ? '<small id="bulle">Bulle, l\'IA d\'Anonymous, va te répondre. Ta pensée lui est envoyée sans ton surnom. Tu peux la désactiver dans ton profil.</small>' : ''}${err}<button class="go">Publier</button><small>Trois pensées par jour au plus. N'écris ni nom, ni adresse, ni numéro : ils sont masqués.</small></form>`, 'mur'),
-  pensee: () => fil === null ? `${retour('Pensée', 'mur')}${err}<p class="pad">Chargement…</p>` : !fil ? `${retour('Pensée', 'mur')}<p class="pad">Cette pensée n'existe plus, ou tu l'as masquée.</p>` : `${retour('Pensée', 'mur')}<div class="scr">${suiteFil()}</div><form class="bar" data-f="repondre">${err}<textarea id="d-reponse" rows="2" maxlength="280" placeholder="Répondre" aria-label="Répondre" required>${esc(brouillon.reponse || '')}</textarea><button class="go">Envoyer</button></form>`,
+  ecrire: () => {
+    const m = mode === 'confession' && !jour?.ouvertes ? 'pensee' : mode, conf = m === 'confession'
+    return affiche(motif(moi.surnom, 76), `<form class="feuille" data-f="publier" data-mode="${m}"><h1>${{ pensee: 'Une pensée', sondage: 'Un sondage', confession: 'Une confession' }[m]}</h1><div class="chips">${[['pensee', 'Pensée'], ['sondage', 'Sondage'], ...(jour?.ouvertes ? [['confession', 'Confession de 21 h']] : [])].map(([k, v]) => `<button type="button" class="chip" data-a="mode:${k}" aria-pressed="${m === k}">${v}</button>`).join('')}</div><div><label for="d-pensee">${{ pensee: 'Qu\'est-ce que tu penses vraiment ?', sondage: 'Ta question', confession: 'Qu\'est-ce que tu n\'as jamais dit ?' }[m]}</label><textarea id="d-pensee" rows="${m === 'sondage' ? 3 : 6}" maxlength="280" ${m === 'sondage' ? 'placeholder="Qui est le plus rapide ?"' : ''} required>${esc(brouillon.pensee || '')}</textarea></div>${m === 'sondage' ? `<div class="options"><b>Les choix</b>${[0, 1, 2, 3].map(i => `<input id="d-c${i}" maxlength="40" aria-label="Choix ${i + 1}" placeholder="${['Mbappé', 'Bale', 'Un autre choix, si tu veux', 'Un dernier, si tu veux'][i]}" value="${esc(brouillon['c' + i] || '')}" ${i < 2 ? 'required' : ''}>`).join('')}</div>` : ''}${conf ? '' : `<b>Sujet</b><div class="chips">${rangs().filter(k => tous || moi.sujets.includes(k) || k === sujetEcrit).map(k => `<button type="button" class="chip" data-a="sujetEcrit:${k}" aria-pressed="${(sujetEcrit || moi.sujets[0]) === k}">${SUJETS[k]}</button>`).join('')}${tous || moi.sujets.length === Object.keys(SUJETS).length ? '' : '<button type="button" class="chip plus" data-a="tous">Autres sujets</button>'}</div>`}<small>${conf ? 'Ta confession disparaît dans 24 heures. Deux par soir au plus.' : 'Un nouveau surnom est tiré pour chaque pensée. Les autres peuvent la partager en image, sans surnom. Trois par jour au plus.'} N'écris ni nom, ni adresse, ni numéro : ils sont masqués.</small>${avecBulle() ? '<small id="bulle">Bulle, l\'IA d\'Anonymous, va te répondre. Ta pensée lui est envoyée sans ton surnom. Tu peux la désactiver dans ton profil.</small>' : ''}${err}<button class="go">Publier</button></form>`, 'mur')
+  },
+  pensee: () => fil === null ? `${retour('Pensée', 'mur')}${err}<p class="pad">Chargement…</p>` : !fil ? `${retour('Pensée', 'mur')}<p class="pad">Cette pensée n'existe plus, ou tu l'as masquée.</p>` : `${fil.genre === 'salon' ? retour(esc(fil.texte), 'salon') : retour({ question: 'Question du jour', sondage: 'Sondage', confession: 'Confession' }[fil.genre] || 'Pensée', 'mur')}<div class="scr">${suiteFil()}</div><form class="bar" data-f="repondre">${err}<textarea id="d-reponse" rows="${fil.genre === 'salon' ? 1 : 2}" maxlength="280" placeholder="${fil.genre === 'salon' ? 'Ton message' : fil.verrou ? 'Ta réponse' : 'Répondre'}" aria-label="Répondre" required>${esc(brouillon.reponse || '')}</textarea><button class="go">Envoyer</button></form>`,
   accueil: () => affiche(`${bulle(190)}<strong>Anonymous</strong><span>Découvre les gens par ce qu'ils pensent</span>`, `<div class="feuille"><h1>Dis ce que tu penses vraiment</h1><p>Pas de vraie photo, pas d'abonnés, pas de chiffres.</p><button class="go" data-a="go:inscription">Recevoir un surnom</button><button class="alt" data-a="go:connexion">J'ai déjà un surnom</button>${boutonInstaller()}${LIENS}</div>`),
-  inscription: () => affiche(`<span id="apercu">${motif(noms[0]?.surnom || '', 96)}</span>`, `<form class="feuille" data-f="inscription"><h1>Ton surnom</h1><p>L'application te le donne, avec ton personnage, pour que personne ne te reconnaisse.</p><input id="nick" class="donne" value="${noms[0]?.surnom || '…'}" autocomplete="username" aria-label="Ton surnom" readonly><button type="button" class="alt" data-a="autre">Un autre surnom</button>${mdp('Mot de passe', 'new-password')}<small>8 caractères au moins. Retiens ton surnom\u00a0: il sert à te connecter et ne pourra plus changer.</small><label class="check"><input type="checkbox" id="age" required><span>J'ai 18 ans ou plus et j'accepte les <a href="conditions.html" target="_blank">conditions d'utilisation</a></span></label>${err}<button class="go">Continuer</button><small>Ni e-mail, ni numéro. Les autres ne voient que ton surnom. Le service, lui, traite des données techniques et peut devoir répondre à la justice. <a href="confidentialite.html" target="_blank">Politique de confidentialité</a></small></form>`, 'accueil'),
+  inscription: () => affiche(`<span id="apercu">${motif(noms[0]?.surnom || '', 96)}</span>`, `<form class="feuille" data-f="inscription"><h1>Ton surnom</h1><p>L'application te le donne, avec ton personnage, pour que personne ne te reconnaisse.</p><input id="nick" class="donne" value="${noms[0]?.surnom || '…'}" autocomplete="username" aria-label="Ton surnom" readonly><button type="button" class="alt" data-a="autre">Un autre surnom</button>${mdp('Mot de passe', 'new-password')}<small>8 caractères au moins. Retiens ton surnom\u00a0: il sert à te connecter et ne pourra plus changer.</small><label class="check"><input type="checkbox" id="age" required><span>J'ai 18 ans ou plus et j'accepte les <a href="conditions.html" target="_blank">conditions d'utilisation</a></span></label>${err}<button class="go">Continuer</button><small>Ni e-mail, ni numéro. Les autres ne voient pas ce surnom : un autre est tiré pour chaque discussion. Le service, lui, traite des données techniques et peut devoir répondre à la justice. <a href="confidentialite.html" target="_blank">Politique de confidentialité</a></small></form>`, 'accueil'),
   connexion: () => affiche(bulle(72), `<form class="feuille" data-f="connexion"><h1>Se connecter</h1>${surnom}${mdp('Mot de passe', 'current-password')}${err}<button class="go">Entrer</button><button type="button" class="txt" data-a="go:recuperation">Mot de passe oublié</button></form>`, 'accueil'),
   recuperation: () => affiche(bulle(72), `<form class="feuille" data-f="recuperation"><h1>Retrouver ton compte</h1>${surnom}<div><label for="cs">Code de secours</label><input id="cs" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX" required></div>${mdp('Nouveau mot de passe', 'new-password')}${err}<button class="go">Changer le mot de passe</button><small>Tes autres appareils seront déconnectés et tu recevras un nouveau code.</small></form>`, 'accueil'),
   code: () => affiche(motif(nomCode, 96), `<div class="feuille"><h1>Note ton surnom et ce code</h1><p>Ton surnom\u00a0: <b>${esc(nomCode)}</b></p><p>Sans e-mail, ce code est le seul moyen de retrouver ton compte si tu oublies ton mot de passe. Il ne sera plus affiché.</p><div class="code">${esc(code)}</div><button class="alt" data-a="copier">Copier le surnom et le code</button><button class="go" data-a="note">Je l'ai noté</button></div>`),
   sujets: () => `<div class="scr pad"><h1>De quoi veux-tu parler ?</h1><p>Choisis au moins un sujet. Tu pourras changer plus tard. « Politique », « Croyances », « Sexe » et « Bien-être » peuvent révéler des choses intimes\u00a0: ils sont facultatifs. Sans le sujet « Sexe », ces pensées n'apparaissent pas dans « Tout ».</p>${puces(Object.keys(SUJETS))}${err}<button class="go colle" data-a="sujets" ${choix.length ? '' : 'disabled'}>Continuer</button></div>`,
-  profil: () => `<header class="top"><h1>Profil</h1></header><div class="scr pad"><div class="moi">${motif(moi.surnom, 84)}<div><h2>${esc(moi.surnom)}</h2><small>Ton personnage est dessiné à partir de ton surnom. Il remplace ta photo.</small></div></div><h3>Mes sujets</h3>${puces(rangs().filter(k => tous || moi.sujets.includes(k) || choix.includes(k)))}${tous || moi.sujets.length === Object.keys(SUJETS).length ? '' : '<button class="alt" data-a="tous">Ajouter d\'autres sujets</button>'}${err}<button class="go${tous ? ' colle' : ''}" data-a="sujets" ${aEnregistrer() ? '' : 'disabled'}>Enregistrer mes sujets</button><h3>Compte</h3><button class="alt" data-a="verif:nouveau_code">Créer un nouveau code de secours</button><button class="alt" data-a="go:bloques">Personnes bloquées</button>${moi.role === 'moderateur' ? '<button class="alt" data-a="go:moderation">Modération</button>' : ''}${boutonAvis()}${moi.ia ? `<button class="alt" data-a="bulle">${avecBulle() ? 'Désactiver' : 'Activer'} les réponses de Bulle, l'IA</button>` : ''}${boutonInstaller()}<button class="alt" data-a="sortir">Se déconnecter</button><button class="txt bad" data-a="verif:suppression">Supprimer mon compte</button>${LIENS}<small class="liens">Version ${VERSION.slice(8, 14)}${prete ? ', mise à jour en attente' : ''}</small></div>`,
+  profil: () => `<header class="top"><h1>Profil</h1></header><div class="scr pad"><div class="moi">${motif(moi.surnom, 84)}<div><h2>${esc(moi.surnom)}</h2><small>Ton personnage est dessiné à partir de ton surnom. Les autres ne le voient pas : un nouveau surnom est tiré pour chaque discussion.</small></div></div><h3>Mes sujets</h3>${puces(rangs().filter(k => tous || moi.sujets.includes(k) || choix.includes(k)))}${tous || moi.sujets.length === Object.keys(SUJETS).length ? '' : '<button class="alt" data-a="tous">Ajouter d\'autres sujets</button>'}${err}<button class="go${tous ? ' colle' : ''}" data-a="sujets" ${aEnregistrer() ? '' : 'disabled'}>Enregistrer mes sujets</button><h3>Compte</h3><button class="alt" data-a="verif:nouveau_code">Créer un nouveau code de secours</button><button class="alt" data-a="go:bloques">Personnes bloquées</button>${moi.role === 'moderateur' ? '<button class="alt" data-a="go:moderation">Modération</button>' : ''}${boutonAvis()}${moi.ia ? `<button class="alt" data-a="bulle">${avecBulle() ? 'Désactiver' : 'Activer'} les réponses de Bulle, l'IA</button>` : ''}${boutonInstaller()}<button class="alt" data-a="sortir">Se déconnecter</button><button class="txt bad" data-a="verif:suppression">Supprimer mon compte</button>${LIENS}<small class="liens">Version ${VERSION.slice(8, 14)}${prete ? ', mise à jour en attente' : ''}</small></div>`,
 }
 const PUBLIC = ['accueil', 'inscription', 'connexion', 'recuperation']
 function page() { // la page demandée, corrigée selon l'état du compte
   const p = location.hash.slice(1)
   if (panne) return 'panne'
   if (code) return 'code'
-  if (!moi) return PUBLIC.includes(p) ? p : 'accueil'
+  if (!moi) { if (/^pensee-/.test(p)) apres = p; return PUBLIC.includes(p) ? p : 'accueil' }
   if (moi.suspendu) return 'suspendu'
   if (moi.a_accepter) return 'conditions'
   if (!moi.sujets.length) return 'sujets'
@@ -197,7 +238,7 @@ function page() { // la page demandée, corrigée selon l'état du compte
 }
 function dessiner() { if (window.reprise) return; const p = page(); $('#view').innerHTML = V[p]() + (['mur', 'salon', 'conversations', 'profil'].includes(p) ? onglets(p) : ''); $('#view').classList.toggle('barre', !!$('#view nav')); if (p === 'conv') messages() }
 // Redessine sans faire bouger la page.
-function redessiner() { const z = () => $('.scr') || $('.affiche'), y = z()?.scrollTop || 0; dessiner(); if (z()) z().scrollTop = y }
+function redessiner() { const z = () => $('.scr') || $('.affiche') || $('.salon'), y = z()?.scrollTop || 0; dessiner(); if (z()) z().scrollTop = y }
 // Dessine l'écran demandé, puis charge ses données.
 async function ouvrir() {
   const p = page()
@@ -216,6 +257,8 @@ async function ouvrir() {
     if (Date.now() - murLe > 3e5) liste = null
     if (!liste) { murY = 0; dessiner(); await chargerMur() }
     if (page() === 'mur') { dessiner(); $('.scr').scrollTop = murY }
+  } else if (p === 'salon') {
+    dessiner(); if (!cherche) { salons = await rpc('salons'); if (page() === p && !cherche) redessiner() }
   } else if (p === 'inscription') {
     dessiner(); if (!noms.length) await A.autre()
   } else if (p === 'pensee') {
@@ -223,7 +266,7 @@ async function ouvrir() {
     if (fil?.id !== id) { fil = null; brouillon.reponse = '' }
     dessiner()
     const d = await rpc('lire_pensee', { p_id: id })
-    if (location.hash.slice(8) === id) { fil = d || false; if (!$('#d-reponse')?.value) dessiner() }
+    if (location.hash.slice(8) === id) { const neuf = fil?.genre !== 'salon'; fil = d || false; if (!$('#d-reponse')?.value) dessiner(); else majFil(); if (neuf && fil?.genre === 'salon' && $('.scr')) $('.scr').scrollTop = 1e9 }
   } else dessiner()
 }
 const route = () => lancer(ouvrir, $('#view'))
@@ -259,14 +302,14 @@ const A = {
   tous() { tous = true; redessiner() },
   async sujets() {
     await rpc('choisir_sujets', { p_sujets: choix })
-    const debut = !moi.sujets.length; moi.sujets = [...choix]; liste = null; if (debut) return aller('mur'); dessiner(); toast('Sujets enregistrés.')
+    const debut = !moi.sujets.length; moi.sujets = [...choix]; liste = null; if (debut) return aller(arrivee()); dessiner(); toast('Sujets enregistrés.')
   },
   async autre() { // change sur place : le mot de passe déjà tapé reste
     noms.shift(); if (!noms.length) noms = await rpc('proposer_surnoms')
     if ($('.donne') && noms[0]) { $('.donne').value = noms[0].surnom; $('#apercu').innerHTML = motif(noms[0].surnom, 96) }
   },
   copier() { return navigator.clipboard.writeText(`Surnom : ${nomCode}\nCode de secours : ${code}`).then(() => toast('Surnom et code copiés.'), () => toast('Copie impossible. Note-les à la main.')) },
-  async note() { if (!moi) await charger(); code = ''; aller(moi ? 'mur' : 'connexion') }, // réseau lent : le compte n'est pas encore chargé
+  async note() { if (!moi) await charger(); code = ''; aller(!moi ? 'connexion' : moi.sujets.length ? arrivee() : 'mur') }, // réseau lent : le compte n'est pas encore chargé
   filtre(k) { filtre = k; liste = null; const x = $('.file').scrollLeft; const p = ouvrir(); $('.file').scrollLeft = x; return p.then(() => { if ($('.file')) $('.file').scrollLeft = x }) },
   async commencer() { cherche = Date.now(); dessiner(); await chercher() },
   annuler() { arreter(); dessiner() },
@@ -287,6 +330,31 @@ const A = {
   actualiser() { liste = null; return ouvrir() },
   async plus() { const y = $('.scr').scrollTop; await chargerMur(num + 1); if (page() === 'mur') { dessiner(); $('.scr').scrollTop = y } },
   sujetEcrit(k) { sujetEcrit = k; redessiner() },
+  mode(k) { mode = k; redessiner() },
+  confier() { mode = 'confession'; aller('ecrire') },
+  async voter(id, i) {
+    const d = await rpc('voter', { p_id: id, p_choix: +i }), pour = [fil, jour?.question, ...(liste || [])].filter(t => t && t.id === id)
+    for (const t of pour) { t.vote = +i; t.resultat = d; if (t.genre === 'question') t.verrou = false }
+    if (page() !== 'pensee') return redessiner()
+    if (fil.genre === 'question') fil = await rpc('lire_pensee', { p_id: id }) || fil // les réponses s'ouvrent
+    majFil()
+  },
+  async moiAussi() { await rpc('moi_aussi', { p_id: fil.id }); fil.echo = !fil.echo; majFil(); if (fil.echo) toast('C\'est noté. Seul l\'auteur le saura, sans savoir qui.') },
+  async suivante() {
+    vus = [...vus.filter(x => x !== fil.id), fil.id].slice(-60); const id = await rpc('suivante', { p_id: fil.id, p_vus: vus })
+    if (id) return aller('pensee-' + id)
+    vus = []; toast('Tu as tout lu pour l\'instant. Écris ta propre pensée ?', 'Écrire', () => aller('ecrire'))
+  },
+  async partager() {
+    const t = fil, lien = `${location.origin}/#pensee-${t.id}`, c = await image(t), b = await new Promise(f => c.toBlob(f, 'image/png'))
+    try {
+      const d = { files: [new File([b], 'anonymous.png', { type: 'image/png' })], text: `Et toi, tu en penses quoi ? ${lien}` }
+      if (navigator.canShare && navigator.canShare(d)) return await navigator.share(d)
+    } catch (x) { if (x.name === 'AbortError') return } // fenêtre de partage fermée
+    const u = c.toDataURL('image/jpeg', .9)
+    feuille(`<div class="in"><h2>Partager cette pensée</h2><img class="apercu" src="${u}" alt="Image à partager"><p>Garde ton doigt sur l'image pour l'enregistrer, puis ajoute-la dans WhatsApp, TikTok ou Instagram.</p>${err}<button class="go" data-a="copierLien:${t.id}">Copier le lien</button><a class="alt bouton" download="anonymous.jpg" href="${u}">Télécharger l'image</a><button class="txt" data-a="fermer">Fermer</button></div>`)
+  },
+  copierLien(id) { const l = `${location.origin}/#pensee-${id}`; return navigator.clipboard.writeText(l).then(() => { A.fermer(); toast('Lien copié.') }, () => { throw Error('Copie impossible. Le lien : ' + l) }) },
   options(id, a_moi) { feuille(`<div class="in">${a_moi ? `<h2>Supprimer ce texte ?</h2><p>C'est définitif.${fil && fil.id !== id && page() === 'pensee' ? '' : ' Les réponses à une pensée disparaissent avec elle.'}</p>${err}<button class="go" data-a="supprimer:${id}">Supprimer</button>` : `<h2>Ce texte</h2>${err}<button class="alt" data-a="masquer:${id}">Masquer pour moi</button><button class="alt" data-a="motifs:${id}">Signaler</button><button class="alt bad" data-a="bloquer:${id}">Bloquer cette personne</button>`}<button class="txt" data-a="fermer">Annuler</button></div>`) },
   async supprimer(id) { await rpc('supprimer', { p_id: id }); A.fermer(); toast('Texte supprimé.'); await retirer(id) },
   async masquer(id) { await rpc('masquer', { p_id: id }); A.fermer(); toast('Texte masqué.', 'Annuler', async () => { await rpc('masquer', { p_id: id, p_actif: false }); liste = null; await ouvrir() }); await retirer(id) },
@@ -328,7 +396,7 @@ const F = {
     nomCode = noms[0].surnom; noms = []; code = r.code; dessiner() // le code d'abord : il ne doit jamais se perdre
     await charger().catch(() => toast('Compte créé. Note ton code, puis connecte-toi.'))
   },
-  async connexion() { await rpc('connexion', { surnom: $('#nick').value, mot_de_passe: $('#pw').value }); await charger(); aller('mur') },
+  async connexion() { await rpc('connexion', { surnom: $('#nick').value, mot_de_passe: $('#pw').value }); await charger(); aller(moi?.sujets.length ? arrivee() : 'mur') },
   async recuperation() {
     const s = $('#nick').value.trim(), p = $('#pw').value
     const r = await rpc('recuperation', { surnom: s, code: (/([a-z2-9]{4}-){3}[a-z2-9]{4}/i.exec($('#cs').value) || [$('#cs').value])[0], mot_de_passe: p })
@@ -336,13 +404,16 @@ const F = {
     await charger().catch(() => toast('Mot de passe changé. Note ton code, puis connecte-toi.'))
   },
   async publier() {
-    const t = $('#d-pensee').value, ia = avecBulle()
-    const id = await rpc('publier', { p_sujet: sujetEcrit || moi.sujets[0], p_texte: t, ia }), p = await rpc('lire_pensee', { p_id: id }).catch(() => null); brouillon.pensee = ''; liste = null
-    if (ia) attendre(id); aller(ia ? 'pensee-' + id : 'mur'); toast(p?.texte.includes('*****') && !t.includes('*****') ? 'Pensée publiée. Une information personnelle a été masquée.' : 'Pensée publiée.') },
+    const m = $('#view form').dataset.mode, t = $('#d-pensee').value, ia = avecBulle(), sujet = m === 'confession' ? 'confessions' : sujetEcrit || moi.sujets[0]
+    const id = await rpc('publier', { p_sujet: sujet, p_texte: t, ia, ...(m === 'confession' && { p_confession: true }), ...(m === 'sondage' && { p_options: [0, 1, 2, 3].map(i => $('#d-c' + i).value) }) }), p = await rpc('lire_pensee', { p_id: id }).catch(() => null)
+    brouillon = {}; liste = null; mode = 'pensee'; if (m === 'confession') filtre = '21h'
+    if (ia) attendre(id); aller(ia ? 'pensee-' + id : 'mur')
+    const quoi = { pensee: 'Pensée publiée.', sondage: 'Sondage publié.', confession: 'Confession publiée.' }[m]; toast(p?.texte.includes('*****') && !t.includes('*****') ? quoi + ' Une information personnelle a été masquée.' : quoi)
+  },
   async repondre() {
     await rpc('repondre', { p_pensee: fil.id, p_texte: $('#d-reponse').value }); const n = deBulle()
     if (moi.ia && fil.a_moi && n && n < 4 && fil.reponses.every(r => r.ia || r.a_moi)) { attendre(fil.id); attend.n = n }
-    brouillon.reponse = $('#d-reponse').value = ''; await ouvrir(); if ($('.scr')) $('.scr').scrollTop = 1e9 },
+    brouillon.reponse = $('#d-reponse').value = ''; if (jour?.question?.id === fil.id) jour.question.verrou = false; await ouvrir(); if ($('.scr')) $('.scr').scrollTop = 1e9 },
   async message() {
     const i = $('#d-message'), id = conv.id
     let etat
@@ -369,10 +440,10 @@ document.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey
 // 15 dans la liste, 30 ailleurs. Rien si l'application est cachée, pour ménager la base gratuite.
 async function relire(force) {
   if (!moi || moi.suspendu || moi.a_accepter || document.hidden) return
-  const p = page(), delai = p === 'conv' ? (Date.now() - bouge < 6e4 ? 3e3 : 6e3) : p === 'conversations' ? 15e3 : 3e4
+  const p = page(), delai = p === 'conv' ? (Date.now() - bouge < 6e4 ? 3e3 : 6e3) : p === 'conversations' ? 15e3 : p === 'pensee' && fil?.genre === 'salon' ? 5e3 : 3e4
   if (force !== true && Date.now() - reluLe < delai) return
   reluLe = Date.now()
-  try { if (p === 'conv' && conv) await majConv(); else if (p === 'mur' && force === true && murY < 5 && !filtre && Date.now() - murLe > 6e4) { await chargerMur(); if (page() === p && murY < 5) dessiner() } else if (p === 'conversations') { await ouvrir() } else if (!cherche) await voirNouveaux() } catch {}
+  try { if (p === 'conv' && conv) await majConv(); else if (p === 'pensee' && fil?.genre === 'salon') { const id = fil.id, d = await rpc('lire_pensee', { p_id: id }); if (d && fil?.id === id && JSON.stringify(d) !== JSON.stringify(fil)) { fil = d; majFil() } } else if (p === 'mur' && force === true && murY < 5 && !filtre && Date.now() - murLe > 6e4) { await chargerMur(); if (page() === p && murY < 5) dessiner() } else if (p === 'conversations') { await ouvrir() } else if (!cherche) await voirNouveaux() } catch {}
 }
 setInterval(async () => {
   if (!attend || document.hidden || page() !== 'pensee' || fil?.id !== attend.id) return
@@ -412,7 +483,7 @@ async function relancer() {
     if (!(await fetch('./', { method: 'HEAD', cache: 'no-store' })).ok) return
     if (!calme()) { prete = v; return }
     sessionStorage.setItem('version', v + ' ' + Date.now())
-    sessionStorage.setItem('ecran', JSON.stringify({ page: location.hash, html: $('#view').innerHTML, style: $('#view').className, haut: $('.scr')?.scrollTop || 0, gauche: $('.file')?.scrollLeft || 0, mur: page() === 'mur' && { liste, num, suite, filtre } }))
+    sessionStorage.setItem('ecran', JSON.stringify({ page: location.hash, html: $('#view').innerHTML, style: $('#view').className, haut: $('.scr')?.scrollTop || 0, gauche: $('.file')?.scrollLeft || 0, mur: page() === 'mur' && { liste, num, suite, filtre, jour } }))
   } catch { return }
   if (rangee === v) SW.controller?.postMessage('relance')
   location.reload()
@@ -429,7 +500,7 @@ setInterval(() => { const n = Date.now(), reveil = n - veille > 5e3; veille = n;
 async function demarrer() {
   try { await charger(); panne = '' } catch (x) { panne = x.message }
   const r = window.reprise
-  if (r && r.mur && moi) { ({ liste, num, suite, filtre } = r.mur); murY = r.haut; murLe = Date.now() }
+  if (r && r.mur && moi) { ({ liste, num, suite, filtre, jour } = r.mur); murY = r.haut; murLe = Date.now() }
   await route()
   if (window.reprise) { window.reprise = false; dessiner(); if ($('.scr')) $('.scr').scrollTop = r.haut; if ($('.file')) $('.file').scrollLeft = r.gauche }
 }

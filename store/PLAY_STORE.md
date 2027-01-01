@@ -13,9 +13,10 @@ Le nom est choisi : Anonymous. Les pages légales restent à compléter.
 Ici, on découvre les gens par ce qu'ils pensent.
 
 LE MUR
-Partage une pensée sur la musique, l'humour, le travail, les relations et d'autres sujets. Réponds à celles des autres. Aucun compteur : ni abonnés, ni vues, ni nombre de réactions.
+Partage une pensée sur la musique, l'humour, le travail, les relations et d'autres sujets. Réponds à celles des autres, vote, lance un sondage. Chaque jour, une question pour tous. Le soir, les confessions de 21 h disparaissent après 24 heures. Aucun compteur : ni abonnés, ni vues, ni nombre de réactions.
 
-LE SALON
+LES SALONS
+Rejoins un salon par thème : amour, travail et argent, famille, études, foi, sport.
 Parle cinq minutes avec une personne au hasard. Si vous en avez envie tous les deux, la conversation continue une heure, puis un jour, puis sans limite.
 
 SANS E-MAIL NI NUMÉRO
@@ -52,7 +53,7 @@ Réservé aux personnes de 18 ans ou plus. Les insultes, les demandes d'argent e
 
 **Sécurité des données**
 
-- Données collectées : surnom, pensées et réponses, messages de l'application, sujets choisis (qui peuvent révéler des opinions politiques ou religieuses, la vie sexuelle ou la santé, facultatifs), empreinte de l'adresse IP contre les abus.
+- Données collectées : surnom, pensées et réponses, votes et « moi aussi », messages de l'application, sujets choisis (qui peuvent révéler des opinions politiques ou religieuses, la vie sexuelle ou la santé, facultatifs), empreinte de l'adresse IP contre les abus.
 - Partage avec d'autres sociétés : non, sauf les hébergeurs Vercel et Neon, qui travaillent pour le service.
 - Chiffrement pendant le transport : oui. Pas de chiffrement de bout en bout.
 - Suppression possible : oui.

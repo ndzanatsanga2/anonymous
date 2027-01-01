@@ -23,7 +23,7 @@ addEventListener('fetch', e => {
 // L'application demande quelle version est prête, ou prévient qu'elle se relance (les copies toutes fraîches servent alors sans attendre).
 addEventListener('message', e => { if (e.data === 'version') e.source.postMessage({ version: C }); if (e.data === 'relance') relanceLe = Date.now() })
 // Notifications : jamais de surnom ni de texte, l'écran verrouillé peut être vu par d'autres.
-const AVIS = { ecrire: ['Nouveau message', 'Quelqu\'un t\'a écrit.', 'conv-'], repondre: ['Nouvelle réponse', 'Quelqu\'un a répondu à ta pensée.', 'pensee-'], signaler: ['Modération', 'Un signalement attend une décision.', 'moderation'] }
+const AVIS = { ecrire: ['Nouveau message', 'Quelqu\'un t\'a écrit.', 'conv-'], repondre: ['Nouvelle réponse', 'Quelqu\'un a répondu à ta pensée.', 'pensee-'], moi_aussi: ['Moi aussi', 'Quelqu\'un se reconnaît dans ta pensée.', 'pensee-'], signaler: ['Modération', 'Un signalement attend une décision.', 'moderation'] }
 addEventListener('push', e => {
   let d = {}; try { d = e.data.json() } catch {}
   const [titre, body, page] = AVIS[d.f] ?? ['Anonymous', 'Il y a du nouveau.', 'mur'], but = page + (/^[0-9a-f-]{36}$/.test(d.id) ? d.id : '')
