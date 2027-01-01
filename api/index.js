@@ -217,7 +217,7 @@ const EXEMPLES = [['j\'ai dormi 3h et j\'ai une réunion là', '3h ?? t\'as int�
   ['On m\'a jamais dit je suis fier de toi', 'ça marque de jamais l\'entendre. t\'aurais voulu que ça vienne de qui ?']]
 const FACONS = ['Cette fois, réagis sans poser de question.', 'Cette fois, réagis sans poser de question.', 'Cette fois, fais très court : moins de dix mots.', 'Cette fois, réagis puis pose une seule petite question, précise.', 'Cette fois, réagis puis pose une seule petite question, précise.']
 // Trois versions sont demandées ; la première sans formule toute faite est gardée.
-const BANAL = /mourir|crever|démissionne|largue|quitte[- ](le|la|les|à)|c'est (trop |vraiment |super |grave )?(chaud|dur|relou|lourd|chiant)|trop relou|\boups\b|je comprends|ça te (touche|pèse|pousse)|tu gères|déjà pensé|n'hésite|le temps (fait|guérit)|dans ta tête|ton propre chemin|je suis là|courage à toi|^ah ouais quand même$|tkt\.?$|\(e\)/i
+const BANAL = /ça va passer|on est ensemble|honte|mourir|crever|démissionne|largue|quitte[- ](le|la|les|à)|c'est (trop |vraiment |super |grave )?(chaud|dur|relou|lourd|chiant)|trop relou|\boups\b|je comprends|ça te (touche|pèse|pousse)|tu gères|déjà pensé|n'hésite|le temps (fait|guérit)|dans ta tête|ton propre chemin|je suis là|courage à toi|^ah ouais quand même$|tkt\.?$|\(e\)/i
 // Vrai si la réponse reprend trois mots de suite de la personne.
 const mots = t => t.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, ' ').trim().split(' ')
 const repete = (t, lu) => { const l = ` ${mots(lu).join(' ')} `; return mots(t).some((_, i, m) => i > 1 && l.includes(` ${m.slice(i - 2, i + 1).join(' ')} `)) }
