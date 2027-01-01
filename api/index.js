@@ -216,13 +216,13 @@ const FACONS = ['Cette fois, réagis sans poser de question.', 'Cette fois, réa
 const BANAL = /c'est (trop |vraiment |super |grave )?(chaud|dur|relou|lourd|chiant)|trop relou|\boups\b|je comprends|ça te (touche|pèse|pousse)|tu gères|déjà pensé|n'hésite|le temps (fait|guérit)|dans ta tête|ton propre chemin|je suis là|courage à toi|\(e\)/i
 const melanger = t => t.map(x => [Math.random(), x]).sort((a, b) => a[0] - b[0]).map(x => x[1])
 // Le deuxième modèle prend le relais si le premier est indisponible ou a atteint sa limite gratuite.
-const MODELES = [{ model: 'qwen/qwen3.8-27b', reasoning_effort: 'low', include_reasoning: false }, { model: 'openai/gpt-oss-120b', reasoning_effort: 'medium', include_reasoning: false }]
+const MODELES = [{ model: 'qwen/qwen3.8-27b', reasoning_effort: 'none', max_completion_tokens: 250 }, { model: 'openai/gpt-oss-120b', reasoning_effort: 'medium', include_reasoning: false, max_completion_tokens: 2000 }]
 async function demander(cle, messages) {
   const aide = AIDE[+messages.some(x => x.content === AIDE[0])]; if (enDetresse(messages.at(-1).content)) return aide
   const signal = AbortSignal.timeout(12e3), exemples = melanger(EXEMPLES).slice(0, 8).map(([q, t]) => `« ${q} » : ${t}`).join('\n'); let statut
   for (const m of MODELES) {
     const r = await fetch((process.env.IA_URL ?? 'https://api.groq.com/openai') + '/v1/chat/completions', { method: 'POST', signal, headers: { Authorization: 'Bearer ' + cle, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...m, max_completion_tokens: 2000, temperature: 0.6, messages: [{ role: 'system', content: CONSIGNE + `\n\nDes échanges dans le ton voulu, à ne pas recopier :\n${exemples}\n\n${melanger(FACONS)[0]}\nÉcris trois réponses vraiment différentes, une par ligne, sans numéro ni tiret, la plus naturelle en premier. Pour AIDE ou RIEN, écris seulement ce mot.` }, ...messages] }) })
+      body: JSON.stringify({ ...m, temperature: 0.6, messages: [{ role: 'system', content: CONSIGNE + `\n\nDes échanges dans le ton voulu, à ne pas recopier :\n${exemples}\n\n${melanger(FACONS)[0]}\nÉcris trois réponses vraiment différentes, une par ligne, sans numéro ni tiret, la plus naturelle en premier. Pour AIDE ou RIEN, écris seulement ce mot.` }, ...messages] }) })
     console.info('ia', m.model, r.status, ['limit-requests', 'remaining-requests', 'limit-tokens', 'remaining-tokens'].map(h => r.headers.get('x-ratelimit-' + h)).join(' ')) // jamais de texte
     if (r.status === 429) console.info('ia limite', (await r.clone().text()).match(/on [a-z ]+\(\w+\): Limit \d+, Used \d+/)?.[0])
     if (r.ok) {
