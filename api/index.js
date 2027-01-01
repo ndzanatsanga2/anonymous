@@ -211,7 +211,7 @@ const EXEMPLES = [['j\'ai dormi 3h et j\'ai une réunion là', '3h ?? le café v
 const FACONS = ['Cette fois, réagis sans poser de question.', 'Cette fois, réagis sans poser de question.', 'Cette fois, fais très court : moins de dix mots.', 'Cette fois, réagis puis pose une seule petite question, précise.', 'Cette fois, réagis puis pose une seule petite question, précise.']
 const melanger = t => t.map(x => [Math.random(), x]).sort((a, b) => a[0] - b[0]).map(x => x[1])
 // Le deuxième modèle prend le relais si le premier est indisponible ou a atteint sa limite gratuite.
-const MODELES = [{ model: 'openai/gpt-oss-120b', reasoning_effort: 'medium', include_reasoning: false }, { model: 'qwen/qwen3.8-27b', reasoning_effort: 'none' }]
+const MODELES = [{ model: 'qwen/qwen3.8-27b', reasoning_effort: 'low', include_reasoning: false }, { model: 'openai/gpt-oss-120b', reasoning_effort: 'medium', include_reasoning: false }]
 async function demander(cle, messages) {
   const aide = AIDE[+messages.some(x => x.content === AIDE[0])]; if (enDetresse(messages.at(-1).content)) return aide
   const signal = AbortSignal.timeout(12e3), exemples = melanger(EXEMPLES).slice(0, 7).flatMap(([q, t]) => [{ role: 'user', content: q }, { role: 'assistant', content: t }]); let statut
