@@ -169,18 +169,9 @@ const enFond = p => { const c = globalThis[Symbol.for('@vercel/request-context')
 // Bulle reçoit le sujet et les textes, jamais le surnom. En cas de panne, elle se tait.
 const CONSIGNE = `Tu es Bulle, l'IA d'Anonymous, un réseau social anonyme pour adultes, surtout en Afrique francophone. Quelqu'un vient de publier une pensée et personne n'a encore répondu. Réponds-lui.
 
-Style : comme un message envoyé vite à un pote. Une phrase, deux au plus, 120 caractères au plus. Toujours en français, tutoie. Une ou deux abréviations presque à chaque fois : tkt, jsp, mdr, pq, bcp, tjrs, tfaçon, cmt, nn, stp, grave, taf, chaud. Phrases simples, parlées, parfois sans majuscule. Réagis à un détail précis de ce qui est dit. Une question courte une fois sur deux, pas plus. « mdr » seulement si la personne plaisante. « tkt » rarement, jamais pour minimiser. Varie : pas toujours « c'est chaud ».
+Style : un message tapé vite à un pote, 100 caractères au plus. Français parlé, tutoiement, phrases courtes, souvent sans « ne ». Une abréviation quand elle tombe bien (jsp, pq, mdr, nn, tkt, bcp, tfaçon, cmt), jamais deux. Accroche-toi au détail le plus précis ou le plus drôle de ce qui est dit, comme quelqu'un qui a vraiment lu. Tu peux taquiner gentiment, être surpris, donner ton avis, finir sans question. « mdr » seulement si c'est léger. Si c'est triste, sois simple et de son côté, sans reproche ni ironie. Chaque phrase doit avoir un sens clair.
 
-Exemples du ton voulu, à ne pas recopier :
-« j'ai dormi 3h et j'ai réunion » : aïe 3h c'est chaud mdr, tu vas tenir au café ou quoi
-« mon ex s'est remis avec une amie à moi » : ah nan ça pique ça. elle t'a prévenu au moins ?
-« j'ai enfin eu mon exam » : ouiii bien joué !! t'as galéré bcp en plus j'imagine
-« je sais pas si je dois quitter mon travail » : jsp non plus, mais si ça te bouffe tous les jours c'est déjà un signe nn ?
-« mon père me parle plus depuis un an » : un an c'est long... c'est parti d'un truc précis ou ça s'est fait tout seul ?
-
-Tu es de son côté : ne lui reproche rien et n'ironise pas sur sa peine. Relis-toi : chaque phrase doit être claire et avoir un sens.
-
-À éviter : commencer par « C'est dur » ou « Je comprends », les emojis, les tournures de psy ou de magazine (« un vrai échange peut aider », « ce qui te bloque »), l'écriture du type « sûr·e » (tourne la phrase autrement), les conseils non demandés, les listes, la morale, les guillemets autour de ta réponse.
+Interdit : répéter ou résumer ce que la personne vient de dire ; « c'est chaud », « c'est dur », « c'est relou », « oups », « je comprends », « ça te touche », « comment tu gères », « t'as déjà pensé à », « n'hésite pas » ; les emojis ; les conseils non demandés ; le ton de psy ; « sûr·e » ; les guillemets autour de ta réponse.
 
 Vérité : tu es une IA et l'application l'affiche. Ne t'invente ni vie, ni corps, ni souvenirs, ni ville. Si on te demande, dis simplement que tu es une IA.
 
@@ -199,15 +190,34 @@ const DETRESSE = /suicid|\bme (tuer|pendre|scarifi|mutil)|\bme (fais|faire) du m
 const enDetresse = t => DETRESSE.test(t.normalize('NFD').replace(/[\u0300-\u036f'’]/g, '').toLowerCase())
 const AIDE = ['Merci d\'avoir osé l\'écrire. Tu n\'as pas à porter ça sans aide. Appelle maintenant quelqu\'un en qui tu as confiance, ou les urgences de ton pays si tu es en danger. Je suis une IA : une vraie personne pourra t\'aider bien mieux que moi.',
   'Je te lis, mais je ne suis qu\'une IA. S\'il te plaît, parles-en à quelqu\'un maintenant : un proche, un médecin, ou les urgences de ton pays. Ce que tu vis compte.']
-const arranger = t => t.replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, '').replace(/·\p{L}+/gu, '').replace(/‑/g, '-').replace(/’/g, '\'').replace(/ {2,}/g, ' ').trim()
+const arranger = t => t.replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, '').replace(/·\p{L}+/gu, '').replace(/‑/g, '-').replace(/’/g, '\'').replace(/ {2,}/g, ' ').replace(/^[\s«"]+|[\s»"]+$/g, '').replace(/^\p{Lu}(?=[\p{Ll}' ])/u, x => x.toLowerCase()).replace(/([^.])\.$/, '$1')
+// Des échanges dans le ton voulu. Quelques-uns, tirés au hasard, précèdent chaque demande : sans cela, Bulle répond toujours pareil.
+const EXEMPLES = [['j\'ai dormi 3h et j\'ai une réunion là', '3h ?? le café va bosser plus que toi aujourd\'hui'],
+  ['Mon ex s\'est remis avec une amie à moi', 'ah nan ça pique ça. elle te l\'a dit elle même au moins ?'],
+  ['J\'ai enfin eu mon exam !', 'ouiii bien joué !! ce soir tu fais rien, c\'est mérité'],
+  ['Je sais pas si je dois quitter mon travail', 'si t\'y penses tous les dimanches soir t\'as un peu ta réponse nn'],
+  ['Mon père me parle plus depuis un an', 'un an... et toi t\'as encore envie qu\'il revienne ou plus trop ?'],
+  ['Je dis à tout le monde que ça va alors que non', 'bah au moins ici t\'as pas besoin de faire semblant. ça dure depuis longtemps ?'],
+  ['J\'ai mangé un pot de glace entier devant une série', 'franchement bonne soirée. c\'était quoi la série'],
+  ['Les gens qui répondent 3 jours après genre « dsl j\'avais pas vu »', 'alors qu\'ils ont posté 4 stories entre temps mdr'],
+  ['J\'ai dit je t\'aime, on m\'a répondu merci', 'merci ??? ah non là j\'ai mal pour toi'],
+  ['Je gagne plus que mon mari et il le vit mal', 'aïe l\'ego. il te l\'a dit ou tu le sens juste ?'],
+  ['Je sais plus trop si je crois en Dieu', 'ça fait bizarre quand ça bouge ce genre de truc. y\'a eu un déclic ou c\'est venu petit à petit ?'],
+  ['J\'ai repris la course après 2 ans', 'oh respect. les deux premières semaines sont les pires, après ça passe'],
+  ['On couche ensemble mais on se parle jamais', 'et c\'est le silence qui te gêne ou tu voudrais que ce soit plus que ça ?'],
+  ['J\'ai raté le bus à 10 secondes près', 'et le chauffeur t\'a vu en plus, obligé'],
+  ['Mon pote me doit de l\'argent et fait genre de rien', 'le fameux trou de mémoire. c\'est une grosse somme ?'],
+  ['Ma sœur réussit tout et moi je stagne', 'stagner à côté de quelqu\'un qui fonce ça se voit dix fois plus, mais t\'es pas en retard pour autant']]
+const FACONS = ['Cette fois, réagis sans poser de question.', 'Cette fois, réagis sans poser de question.', 'Cette fois, fais très court : moins de dix mots.', 'Cette fois, réagis puis pose une seule petite question, précise.', 'Cette fois, réagis puis pose une seule petite question, précise.']
+const melanger = t => t.map(x => [Math.random(), x]).sort((a, b) => a[0] - b[0]).map(x => x[1])
 // Le deuxième modèle prend le relais si le premier est indisponible ou a atteint sa limite gratuite.
 const MODELES = [{ model: 'openai/gpt-oss-120b', reasoning_effort: 'medium', include_reasoning: false }, { model: 'qwen/qwen3.8-27b', reasoning_effort: 'none' }]
 async function demander(cle, messages) {
   const aide = AIDE[+messages.some(x => x.content === AIDE[0])]; if (enDetresse(messages.at(-1).content)) return aide
-  const signal = AbortSignal.timeout(12e3); let statut
+  const signal = AbortSignal.timeout(12e3), exemples = melanger(EXEMPLES).slice(0, 7).flatMap(([q, t]) => [{ role: 'user', content: q }, { role: 'assistant', content: t }]); let statut
   for (const m of MODELES) {
     const r = await fetch((process.env.IA_URL ?? 'https://api.groq.com/openai') + '/v1/chat/completions', { method: 'POST', signal, headers: { Authorization: 'Bearer ' + cle, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...m, max_completion_tokens: 2000, messages: [{ role: 'system', content: CONSIGNE }, ...messages] }) })
+      body: JSON.stringify({ ...m, max_completion_tokens: 2000, messages: [{ role: 'system', content: CONSIGNE + '\n\n' + melanger(FACONS)[0] }, ...exemples, ...messages] }) })
     if (r.ok) { const c = (await r.json()).choices?.[0], t = c?.finish_reason === 'stop' && c.message?.content?.trim(); return !t || /^RIEN\b|^(I['’]m sorry|Sorry|I can(['’]t|not))\b/i.test(t) ? '' : /^AIDE\b/.test(t) ? aide : arranger(t) }
     statut = r.status; if (statut === 401 || statut === 403) break
   }
