@@ -373,18 +373,21 @@ const A = {
     const s = a === 'suppression'
     feuille(`<form data-f="${a}"><h2>${s ? 'Supprimer ton compte ?' : 'Nouveau code de secours'}</h2><p>${s ? 'Ton surnom et tout ce que tu as écrit seront effacés, sauf les copies jointes à un signalement. Tes conversations s\'arrêtent et disparaissent sous 48 heures. C\'est définitif.' : 'L\'ancien code ne fonctionnera plus.'}</p>${mdp('Ton mot de passe', 'current-password')}${err}<button class="go">${s ? 'Supprimer définitivement' : 'Créer le code'}</button><button type="button" class="txt" data-a="fermer">Annuler</button></form>`)
   },
-  async avis() {
+  // Chaque blocage s'explique dans une fenêtre : en haut du profil, le message passait inaperçu.
+  async avis() { try { await A.avis2() } catch (x) { feuille(`<div class="in"><h2>Notifications</h2><p>${esc(x.message)}</p><button class="go" data-a="fermer">J'ai compris</button></div>`) } },
+  async avis2() {
     if (avis) { const adresse = avis.endpoint; await couperAvis(); await rpc('desabonner', { adresse }); dessiner(); return toast('Notifications désactivées.') }
     if (!avisPossible()) {
       const ios = /iP(?:hone|ad|od).*? OS (\d+)_(\d+)/.exec(navigator.userAgent)
-      if (ios && +ios[1] + ios[2] / 100 < 16.04) throw Error('Sur iPhone, les notifications demandent iOS 16.4 ou plus récent. Regarde si une mise à jour existe dans Réglages, Général.')
+      if (ios && +ios[1] + ios[2] / 100 < 16.04) throw Error(`Ton iPhone est en iOS ${ios[1]}.${ios[2]}. Apple permet ces notifications à partir d'iOS 16.4. Regarde dans Réglages, Général, Mise à jour logicielle. Si rien n'est proposé, ce modèle ne peut pas les recevoir.`)
       if (/iPhone|iPad|iPod/.test(navigator.userAgent) && !installee()) return feuille('<div class="in"><h2>Installe d\'abord l\'application</h2><p>Sur iPhone, les notifications marchent seulement quand Anonymous est sur l\'écran d\'accueil. Installe-la, ouvre-la depuis son icône, puis reviens ici.</p><button class="go" data-a="installer">Comment l\'installer</button><button class="txt" data-a="fermer">Plus tard</button></div>')
       throw Error('Ce navigateur ne permet pas les notifications.')
     }
     // La demande doit suivre le toucher directement, sinon l'iPhone la refuse.
-    if (await Notification.requestPermission() !== 'granted') throw Error('Les notifications sont bloquées. Autorise-les dans les réglages du téléphone ou du navigateur, puis réessaie.')
+    if (await Notification.requestPermission() !== 'granted') throw Error(/iPhone|iPad|iPod/.test(navigator.userAgent) ? 'Les notifications sont refusées pour Anonymous. Ouvre Réglages, Notifications, Anonymous, puis active « Autoriser les notifications ». Si Anonymous n\'est pas dans la liste, supprime son icône, réinstalle-la et touche « Autoriser ».' : 'Les notifications sont bloquées. Autorise-les dans les réglages du téléphone ou du navigateur, puis réessaie.')
     const cle = Uint8Array.from(atob((await rpc('cle_push')).replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt())
-    avis = await (await navigator.serviceWorker.ready).pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: cle })
+    const lent = new Promise((_, non) => setTimeout(() => non(Error('Le téléphone ne répond pas. Ferme l\'application complètement, rouvre-la, puis réessaie.')), 15e3))
+    avis = await Promise.race([navigator.serviceWorker.ready.then(s => s.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: cle })).catch(x => { throw Error(`Le téléphone a refusé l'activation (${x.name}). Vérifie ta connexion, puis réessaie.`) }), lent])
     try { await envoyerAvis() } catch (x) { await couperAvis(); throw x }
     dessiner(); toast('Notifications activées.')
   },
