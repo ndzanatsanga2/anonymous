@@ -64,7 +64,7 @@ const COMPTE = {
     // Un nombre s'ajoute seulement si le surnom simple est déjà pris.
     const tires = (await base.query('select public.surnom_au_hasard() as s from generate_series(1, 12)')).rows
     const essais = tires.map(({ s }) => [s, s + randomInt(2, 69), s + randomInt(100, 1000)])
-    const { rows } = await base.query('select lower(surnom) as s from public.profils where lower(surnom) = any ($1)', [essais.flat().map(s => s.toLowerCase())])
+    const { rows } = await base.query('select lower(surnom) as s from public.profils where lower(surnom) = any ($1) union select lower(nom) from public.pseudos where lower(nom) = any ($1)', [essais.flat().map(s => s.toLowerCase())])
     const pris = new Set(rows.map(r => r.s)), libres = new Set(essais.map(l => l.find(s => s.length <= 20 && !pris.has(s.toLowerCase()))).filter(Boolean))
     return { d: [...libres].map(surnom => ({ surnom, preuve: preuve(surnom) })) }
   },

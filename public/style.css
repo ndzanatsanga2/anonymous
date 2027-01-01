@@ -113,3 +113,4 @@ ol{margin:0;padding-left:22px;display:grid;gap:8px}
 .sous{margin-left:46px;padding:12px;background:#1a120e}.cite{display:block;overflow-wrap:anywhere}.rep{min-height:40px;padding:6px 14px 6px 0;margin-bottom:-10px;font-size:14px}
 #ici{display:flex;align-items:center;flex-wrap:wrap;column-gap:5px}#ici span{flex:1}#ici .txt{min-height:36px;padding:4px 10px}
 .re .ic{align-self:flex-start;height:46px;background:none}
+#ici:empty{display:none}

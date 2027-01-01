@@ -18,7 +18,7 @@ Le serveur crée ses clés d'envoi à la première utilisation et les garde dans
 
 ## Bulle, l'IA
 
-Chaque membre reçoit un surnom différent dans chaque discussion (table `pseudos`). Le surnom du compte ne sert qu'à se connecter et à la modération. Les votes, la question du jour (table `questions`, une par jour, en boucle), les salons et les confessions de 21 h sont dans `db/12_debats.sql`.
+Chaque membre garde le même surnom partout. Seul l'auteur d'une confession de 21 h signe d'un surnom tiré au hasard (table `pseudos`). Les votes, la question du jour (table `questions`, une par jour, en boucle), les salons et les confessions de 21 h sont dans `db/12_debats.sql`.
 
 Quand une personne publie, Bulle lui répond (sauf si elle l'a désactivée dans son profil) en quelques mots, toujours avec la mention « IA ». Elle passe par Groq et reçoit le sujet et les textes, jamais le surnom. Elle se tait dès qu'un autre membre a répondu, et après quatre réponses.
 
