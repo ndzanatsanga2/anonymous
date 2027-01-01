@@ -1,5 +1,5 @@
 // Seul point d'entrée du serveur. Le navigateur envoie { f: fonction, a: paramètres }.
-import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto'
 import { promisify } from 'node:util'
 import pg from 'pg'
 import * as push from 'web-push'
@@ -54,16 +54,28 @@ async function connecte(req) {
   return rows[0]?.membre ?? null
 }
 
+// L'application donne les surnoms, pour que personne ne mette son vrai nom. La preuve montre que le surnom vient d'ici.
+// Mots sans accent, et adjectifs identiques au masculin et au féminin.
+const NOMS = `Abricot Ananas Balafon Bambou Baobab Boussole Brume Cactus Cannelle Cascade Citron Colline Corail Corbeau Crocus Dauphin Domino Dragon Faucon Flamme Galaxie Gazelle Gingembre
+  Girafe Goyave Hibou Horizon Jongleur Kiwi Koala Kora Lagune Lama Lanterne Licorne Loutre Lynx Mangue Moustache Mouton Ninja Nuage Orage Panda Papaye Papillon Parapluie Pinceau Pingouin Pirate
+  Pixel Plume Puzzle Renard Robot Ruisseau Sable Safran Satellite Savane Sentier Soleil Tambour Tigre Tonnerre Tortue Toupie Trompette Tulipe Vague Valise Violon Volcan Voyage Wagon Zigzag`.split(/\s+/)
+const ADJECTIFS = `agile aimable bizarre brave calme comique cosmique habile immense insolite invisible jaune libre lunaire magique mauve minuscule mystique nocturne noble nomade
+  orange paisible polaire rapide rare rebelle rouge sage sauvage solaire solitaire sombre souple stable timide tranquille unique`.split(/\s+/)
+const preuve = s => createHmac('sha256', process.env.DATABASE_URL).update('surnom ' + s).digest('base64url')
+const tirer = l => l[randomInt(l.length)]
+
 const COMPTE = {
+  async proposer_surnoms(a, ip) {
+    await limite(ip, 'proposer', 1000, 3600, HEURE)
+    // Un nombre s'ajoute seulement si le surnom simple est déjà pris.
+    const essais = Array.from({ length: 12 }, () => { const s = tirer(NOMS) + '_' + tirer(ADJECTIFS); return [s, s + randomInt(2, 69), s + randomInt(100, 1000)] })
+    const { rows } = await base.query('select lower(surnom) as s from public.profils where lower(surnom) = any ($1)', [essais.flat().map(s => s.toLowerCase())])
+    const pris = new Set(rows.map(r => r.s)), libres = new Set(essais.map(l => l.find(s => s.length <= 20 && !pris.has(s.toLowerCase()))).filter(Boolean))
+    return { d: [...libres].map(surnom => ({ surnom, preuve: preuve(surnom) })) }
+  },
   async inscription(a, ip) {
     const surnom = nettoyerSurnom(a.surnom)
-    if (!/^[A-Za-z0-9_À-ÖØ-öø-ÿ]{3,20}$/.test(surnom)) throw new Refus('Surnom : 3 à 20 lettres, chiffres ou « _ ».')
-    if (surnom.replace(/\D/g, '').length > 5) throw new Refus('Le surnom ne peut pas ressembler à un numéro.')
-    if (/^(admin|mod[ée]rat|support|anonymous)/i.test(surnom)) throw new Refus('Ce surnom est réservé.')
-    if (/whatsapp|snapchat|telegram|facebook|tiktok|insta(_|gram|\d|$)/i.test(surnom)) throw new Refus('Le surnom ne peut pas indiquer un compte social.')
-    const mots = [surnom.replace(/[\d_]/g, ''), ...surnom.split(/[\d_]+|(?<=[a-zß-ÿ])(?=[A-ZÀ-Þ])/)].filter(Boolean)
-    const { rows: [g] } = await base.query('select bool_or(public.genre_nom(m) = 1 or public.genre_nom(m) = 2 and i = 1) as nom from unnest($1::text[]) with ordinality as x (m, i)', [mots])
-    if (g.nom) throw new Refus('Ce surnom ressemble à un vrai nom. Choisis-en un qui ne dit pas qui tu es.')
+    if (sha(String(a.preuve)) !== sha(preuve(surnom))) throw new Refus('C\'est l\'application qui donne le surnom. Recharge la page pour en recevoir un.')
     const mdp = motDePasse(a.mot_de_passe)
     if (a.majeur !== true) throw new Refus('Il faut avoir 18 ans ou plus.')
     await limite(ip, 'essai', 150, 3600, HEURE)

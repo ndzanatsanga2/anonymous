@@ -19,7 +19,7 @@ LE SALON
 Parle cinq minutes avec une personne au hasard. Si vous en avez envie tous les deux, la conversation continue une heure, puis un jour, puis sans limite.
 
 SANS E-MAIL NI NUMÉRO
-Un surnom et un mot de passe suffisent. Un code de secours, affiché une seule fois, permet de retrouver ton compte.
+L'application te donne un surnom ; un mot de passe suffit. Un code de secours, affiché une seule fois, permet de retrouver ton compte.
 
 DES RÈGLES CLAIRES
 Un filtre masque des numéros et des liens. Tu peux signaler un texte et bloquer une personne. Chaque signalement est examiné par une personne.

@@ -1,5 +1,6 @@
 // Tests d'accès avec plusieurs comptes, sur une base LOCALE :
 //   DATABASE_URL=postgres://... npm run migrer && npm run local    puis, ailleurs :    npm test
+import { createHmac } from 'node:crypto'
 import pg from 'pg'
 const U = 'http://localhost:' + (process.env.PORT || 3000)
 if (!/@?(127\.0\.0\.1|localhost)/.test(process.env.DATABASE_URL)) throw Error('Tests réservés à la base locale.')
@@ -12,7 +13,9 @@ const rpc = async (f, a = {}, jeton, ip = '10.0.0.1', sup = {}) => {
   const r = await fetch(U + '/api', { method: 'POST', body: JSON.stringify({ f, a }), headers: { 'Content-Type': 'application/json', 'x-test-ip': ip, ...(jeton && { cookie: jeton }), ...sup } })
   const d = await r.json(); return { s: r.status, d: r.ok ? d.d : { message: d.erreur }, brut: r.headers.get('set-cookie'), jeton: r.headers.get('set-cookie')?.split(';')[0] }
 }
-const compte = (action, corps, { ip, jeton } = {}) => rpc(action, corps, jeton, ip)
+// Les tests signent leurs propres surnoms, comme le serveur signe les siens.
+const signer = s => createHmac('sha256', process.env.DATABASE_URL).update('surnom ' + s).digest('base64url')
+const compte = (action, corps, { ip, jeton } = {}) => rpc(action, action === 'inscription' ? { preuve: signer(corps.surnom), ...corps } : corps, jeton, ip)
 const entrer = (s, p) => rpc('connexion', { surnom: s, mot_de_passe: p }, undefined, 'c' + Math.random())
 // Ce que peut faire le rôle de l'application, sans passer par les fonctions prévues.
 const direct = async q => { await base.query('begin; set local role appli'); try { await base.query(q); return false } catch (e) { return e.code === '42501' } finally { await base.query('rollback') } }
@@ -22,7 +25,10 @@ let r
 // Inscription
 r = await compte('inscription', { surnom: 'A' + n, mot_de_passe: P }, { ip: ip(1) }); ok('refus sans confirmation d\'âge', r.s === 400, r)
 r = await compte('inscription', { surnom: 'A' + n, mot_de_passe: 'court', majeur: true }, { ip: ip(1) }); ok('refus d\'un mot de passe court', r.s === 400, r)
-for (const s of ['ab', 'a b c', 'a@b.com', 'moi655501234', 'Аdmin', 'moderateur1']) { r = await compte('inscription', { surnom: s, mot_de_passe: P, majeur: true }, { ip: ip(1) }); ok('refus du surnom ' + s, r.s === 400, r) }
+{ const t = (await rpc('proposer_surnoms', {}, undefined, ip(3))).d; ok('surnoms proposés', t.length > 5 && t.every(x => /^[A-Z][a-z]+_[a-z]+\d*$/.test(x.surnom) && x.surnom.length <= 20), t)
+  for (const [s, p] of [['Kevin_' + n, undefined], ['Kevin_' + n, t[0].preuve], [t[0].surnom + '7', t[0].preuve], [t[0].surnom.toLowerCase(), t[0].preuve]]) { r = await compte('inscription', { surnom: s, preuve: p, mot_de_passe: P, majeur: true }, { ip: ip(3) }); ok('surnom non donné par l\'application refusé : ' + s, r.s === 400 && /donne le surnom/.test(r.d.message), r) }
+  r = await compte('inscription', { ...t[0], mot_de_passe: P, majeur: true }, { ip: ip(3) }); ok('surnom proposé accepté', r.s === 200, r)
+  r = await compte('inscription', { ...t[0], mot_de_passe: P, majeur: true }, { ip: ip(3) }); ok('le même ne sert pas deux fois', r.s === 409, r); await sql('delete from profils where surnom = $1', t[0].surnom) }
 const a = await compte('inscription', { surnom: 'É_' + n, mot_de_passe: P, majeur: true }, { ip: ip(1) }); ok('compte A créé avec un code', /^([A-Z2-9]{4}-){3}[A-Z2-9]{4}$/.test(a.d.code), a)
 r = await compte('inscription', { surnom: 'é_' + n.toUpperCase(), mot_de_passe: P, majeur: true }, { ip: ip(2) }); ok('surnom unique malgré la casse', r.s === 409, r)
 const b = await compte('inscription', { surnom: 'B' + n, mot_de_passe: P, majeur: true }, { ip: ip(1) }); ok('compte B créé', !!b.d.code, b)
@@ -180,7 +186,6 @@ const noms = async t => (await sql('select masquer_infos($1) as i, masquer_noms(
 for (const t of ['je m\'appelle Zorglub', 'jmappelle zorglub', 'mon nom est Zorglub', 'mon prénom c\'est zorglub', 'j\'habite derrière la pharmacie Zorglub', 'mon adresse c\'est zorglub, porte 2', 'mon quartier c\'est Zorglub', 'Carrefour Zorglub']) { r = await noms(t); ok('strict : ' + t, r.i.includes('*****') && !/zorglub/i.test(r.n), r) }
 for (const t of ['Kevin', 'moi c\'est Zorglub', 'c\'est kevin et toi ?', 'mon voisin Kévin Zorglub', 'P a u l', 'Moi c\'est Pierre', 'Mbarga', 'je suis à Akwa', 'Biyem-Assi']) { r = await noms(t); ok('nom masqué : ' + t, r.i === t && r.n.includes('*****') && !/zorglub|kevin|kévin|pierre|mbarga|akwa|assi/i.test(r.n), r) }
 for (const t of ['je ne donne jamais mon nom', 'mon nom c\'est secret', 'mon adresse est privée', 'moi c\'est le foot', 'une rose, une pierre et un jean', 'une soirée parfaite en janvier, au max', 'je te félicite', 'la Saint-Valentin', 'Jean 3 verset 16', 'le prophète Mohamed', 'Biya a parlé', 'j\'habite à Douala', 'je reste derrière toi', 'maman m\'appelle toujours', 'Bonjour, ça va ?']) { r = await noms(t); ok('laissé : ' + t, r.n === t, r) }
-for (const s of ['Paul', 'kevin237', 'Vent_paul', 'PaulDuVent', 'Rose_12', 'Mbarga']) { r = await compte('inscription', { surnom: s, mot_de_passe: P, majeur: true }, { ip: ip(9) }); ok('surnom refusé : ' + s, r.s === 400 && /vrai nom/.test(JSON.stringify(r)), r) }
 
 // Protection : D, E et la modératrice M
 const nouv = {}; for (const [x, i] of [['D', 5], ['E', 6], ['M', 7]]) { await compte('inscription', { surnom: x + n, mot_de_passe: P, majeur: true }, { ip: ip(i) }); const j = await entrer(x + n, P); nouv[x] = { j: j.jeton, id: await idDe(x) } }
@@ -189,7 +194,6 @@ await sql("update profils set role = 'moderateur' where id = $1", nouv.M.id)
 const reunir = async (x, y) => { await vide(); await rpc('chercher', {}, x); return (await rpc('chercher', {}, y)).d }
 const dernier = async (j, id) => (await lire(j, id))?.messages.at(-1)?.texte
 for (const [g, c] of [['a_traiter', {}], ['traiter', { p_cible: ida, p_surnom: 'x', p_decision: 'suspendre' }], ['suspendus', {}], ['lever_suspension', { p_surnom: 'x' }]]) { r = await rpc(g, c, D); ok(`${g} réservé à la modération`, /Réservé/.test(r.d.message), r) }
-r = await compte('inscription', { surnom: 'insta_kiki', mot_de_passe: P, majeur: true }, { ip: ip(8) }); ok('surnom avec compte social refusé', r.s === 400, r)
 
 let q = await reunir(D, E)
 r = await rpc('ecrire', { p_id: q, p_texte: 'appelle 655 50 12 34' }, D); ok('1er essai masqué', r.d === 'masque' && await dernier(E, q) === 'appelle *****', r)
