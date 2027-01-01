@@ -57,7 +57,7 @@ const TABLES = (await sql("select relname, relrowsecurity from pg_class where re
 for (const { relname: t, relrowsecurity: rls } of TABLES) { ok(`table ${t} : lecture et écriture directes refusées`, await direct(`select * from public.${t}`) && await direct(`delete from public.${t}`)); if (t !== 'migrations') ok(`table ${t} : RLS active`, rls) }
 const OUVERTES = 'a_traiter,accepter_conditions,arreter_recherche,avertissement_lu,bloquer,chercher,choisir_sujets,conversations_finies,debloquer,decider,ecrire,lever_suspension,lire_conversation,lire_pensee,masquer,mes_blocages,mes_conversations,moi,mur,publier,quitter,repondre,signaler,supprimer,suspendus,traiter'
 r = (await sql("select distinct proname from pg_proc where pronamespace = 'public'::regnamespace and has_function_privilege('appli', oid, 'execute') order by 1")).map(x => x.proname).join(); ok('seules les fonctions prévues sont ouvertes', r === OUVERTES, r)
-for (const g of ['limiter', 'creer_compte', 'menage', 'constructor', 'pg_sleep', 'a_prevenir', 'sujets_connus', 'masquer_noms', 'genre_nom', 'reponse_directe', 'masquer_contacts', 'mur; drop table x']) { r = await rpc(g, {}, B); ok(`fonction ${g} inaccessible`, r.s === 404, r) }
+for (const g of ['limiter', 'creer_compte', 'menage', 'constructor', 'pg_sleep', 'a_prevenir', 'sujets_connus', 'ia_contexte', 'ia_repondre', 'masquer_noms', 'genre_nom', 'reponse_directe', 'masquer_contacts', 'mur; drop table x']) { r = await rpc(g, {}, B); ok(`fonction ${g} inaccessible`, r.s === 404, r) }
 // Notifications
 const app = (h, x = {}) => ({ adresse: h, p256dh: 'B'.repeat(87), auth: 'a'.repeat(22), ...x }), F = 'https://fcm.googleapis.com/fcm/send/' + n
 r = await rpc('abonner', app(F)); ok('abonnement sans compte refusé', r.s === 401, r)
@@ -113,7 +113,7 @@ r = await rpc('repondre', { p_pensee: pb, p_texte: 'Réponse de A' }, A2); ok('A
 await rpc('repondre', { p_pensee: pb, p_texte: 'Réponse de C' }, C)
 const fil = async j => (await rpc('lire_pensee', { p_id: pb }, j)).d
 let f = await fil(B); ok('B lit les deux réponses dans l\'ordre', f.reponses.map(x => x.texte).join() === 'Réponse de A,Réponse de C', f)
-ok('ni compteur ni identifiant dans la pensée', Object.keys(f).sort().join() === 'a_moi,cree_le,id,reponses,sujet,surnom,texte' && Object.keys(f.reponses[0]).sort().join() === 'a_moi,id,surnom,texte', f)
+ok('ni compteur ni identifiant dans la pensée', Object.keys(f).sort().join() === 'a_moi,cree_le,id,reponses,sujet,surnom,texte' && Object.keys(f.reponses[0]).sort().join() === 'a_moi,ia,id,surnom,texte', f)
 const [rA, rC] = f.reponses.map(x => x.id)
 r = await rpc('supprimer', { p_id: pb }, C); ok('C ne supprime pas la pensée de B', r.s >= 400, r)
 r = await rpc('supprimer', { p_id: rA }, C); ok('C ne supprime pas la réponse de A', r.s >= 400, r)
@@ -241,6 +241,30 @@ await rpc('lever_suspension', { p_surnom: 'E' + n }, M); r = await rpc('mur', {}
 const pm = (await rpc('publier', { p_sujet: 'sport', p_texte: 'Texte de M' }, M)).d; await rpc('signaler', { p_id: pm, p_motif: 'insultes' }, C)
 ok('M ne traite pas un signalement qui la vise', !await cas(pm) && (await rpc('traiter', { p_cible: pm, p_surnom: 'M' + n, p_decision: 'classer' }, M)).s >= 400)
 r = await compte('suppression', { mot_de_passe: P }, { jeton: D }); ok('D supprime son compte malgré les signalements', r.d === true, r)
+
+// Bulle, l'IA. Un faux service local répond à sa place (le serveur local le vise par défaut).
+{ const { createServer } = await import('node:http'); let vu = [], dit = 'Ah ouais, jsp quoi dire mdr', fin = 'end_turn', etat = 200
+  const faux = createServer(async (q, s) => { let t = ''; for await (const x of q) t += x; vu.push({ h: q.headers, t, d: JSON.parse(t) }); s.writeHead(etat, { 'Content-Type': 'application/json' }); s.end(JSON.stringify({ stop_reason: fin, content: dit ? [{ type: 'text', text: dit }] : [] })) }); await new Promise(f => faux.listen(3199, '127.0.0.1', f))
+  const J = { 'x-vercel-oidc-token': 'jeton-essai' }, dire = async (texte, ia = true, j = C, sup = J) => { vu = []; await sql("delete from limites where action in ('pensee', 'reponse_min')"); const r = await rpc('publier', { p_sujet: 'sport', p_texte: texte, ia }, j, undefined, sup); return { s: r.s, id: r.d, l: r.s === 200 ? (await rpc('lire_pensee', { p_id: r.d }, j)).d.reponses : r } }
+  const suite = async (id, texte, j = C) => { vu = []; await sql("delete from limites where action = 'reponse_min'"); await rpc('repondre', { p_pensee: id, p_texte: texte }, j, undefined, J); return (await rpc('lire_pensee', { p_id: id }, C)).d.reponses }
+  const actif = v => sql("update profils set suspendu = $1 where role = 'ia'", !v)
+  await actif(false); r = await dire('Bulle dort'); ok('IA éteinte : rien n\'est envoyé', r.s === 200 && !vu.length && !r.l.length && (await rpc('moi', {}, C)).d.ia === false, r)
+  await actif(true); ok('IA allumée : la case est proposée', (await rpc('moi', {}, C)).d.ia === true)
+  r = await dire('Je rate tout, appelle le 699 12 34 56'); const p = r.id; ok('Bulle répond, marquée IA', r.l.length === 1 && r.l[0].ia === true && r.l[0].surnom === 'Bulle' && r.l[0].texte === dit, r)
+  ok('ni surnom, ni identifiant, ni numéro envoyés à l\'IA', vu.length === 1 && vu[0].h.authorization === 'Bearer jeton-essai' && !vu[0].t.includes('C' + n) && !/699|[0-9a-f]{8}-[0-9a-f]{4}-/.test(vu[0].t) && vu[0].t.includes('Je rate tout'), vu[0]?.d.messages)
+  r = await dire('Sans IA', false); ok('case décochée : rien n\'est envoyé', r.s === 200 && !vu.length && !r.l.length, r)
+  r = await dire('Sans jeton', true, C, {}); ok('sans jeton Vercel : silence', r.s === 200 && !vu.length && !r.l.length, r)
+  let l = await suite(p, 'Et toi ?'); ok('l\'auteur répond : Bulle continue avec l\'historique', l.length === 3 && l[2].ia && vu[0].d.messages.map(x => x.role).join() === 'user,assistant,user', l)
+  for (let i = 0; i < 3; i++) l = await suite(p, 'Encore ' + i); ok('quatre réponses de Bulle au plus', l.filter(x => x.ia).length === 4 && !vu.length, l)
+  r = await dire('Pensée à plusieurs'); l = await suite(r.id, 'Réponse de A', A2); ok('Bulle ne répond pas aux autres membres', l.length === 2 && !vu.length, l)
+  l = await suite(r.id, 'Merci'); ok('Bulle se tait dès qu\'une personne a répondu', l.length === 3 && !vu.length, l)
+  dit = 'Écris-moi au 699 12 34 56 ' + 'x'.repeat(400); r = await dire('Texte long'); ok('réponse filtrée et coupée à 280', r.l[0].texte.length <= 280 && !r.l[0].texte.includes('699'), r)
+  for (const [nom, d, f, e] of [['RIEN', 'RIEN', 'end_turn', 200], ['refus', 'non', 'refusal', 200], ['réponse coupée', 'Je pen', 'max_tokens', 200], ['vide', '', 'end_turn', 200], ['panne', 'x', 'end_turn', 500], ['crédit épuisé', 'x', 'end_turn', 402]]) { [dit, fin, etat] = [d, f, e]; r = await dire('Cas ' + nom); ok('pensée publiée, Bulle se tait : ' + nom, r.s === 200 && vu.length === 1 && !r.l.length, r) }
+  [dit, fin, etat] = ['ok', 'end_turn', 200]; r = await dire('Je te bloque'); await rpc('signaler', { p_id: r.l[0].id, p_motif: 'insultes' }, C); ok('une réponse de Bulle se signale', !!await cas(r.l[0].id))
+  await rpc('bloquer', { p_id: r.l[0].id }, C); ok('Bulle bloquée : plus proposée', (await rpc('moi', {}, C)).d.ia === false); r = await dire('Après blocage'); ok('Bulle bloquée : rien n\'est envoyé', !vu.length && !r.l.length, r)
+  r = await entrer('Bulle', P); ok('personne ne se connecte comme Bulle', r.s === 403, r)
+  await sql("update limites set n = 3000 where cle = 'tous' and action = 'ia'"); r = await dire('Limite du jour', true, A2); ok('limite du jour : silence', r.s === 200 && !vu.length && !r.l.length, r)
+  await sql("delete from limites where action = 'ia'"); await actif(false); faux.close(); faux.closeAllConnections() }
 
 // Suppression
 r = await compte('suppression', { mot_de_passe: P }, {}); ok('suppression refusée à un visiteur', r.s === 401, r)

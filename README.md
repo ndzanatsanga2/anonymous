@@ -16,6 +16,14 @@ Le minuteur, le filtre, les accords et les droits sont dans `db/`. Le serveur pr
 
 Le serveur crée ses clés d'envoi à la première utilisation et les garde dans la table `reglages`. Les notifications ne contiennent ni surnom ni texte.
 
+## Bulle, l'IA
+
+Quand une personne publie et laisse la case cochée, Bulle lui répond en quelques mots, toujours avec la mention « IA ». Elle passe par l'AI Gateway de Vercel, sans clé dans le code, et reçoit le sujet et les textes, jamais le surnom. Elle se tait dès qu'un autre membre a répondu, et après quatre réponses. Elle est éteinte à l'installation. Pour l'allumer ou l'éteindre, dans l'éditeur SQL de Neon :
+
+```sql
+update public.profils set suspendu = false where role = 'ia'; -- true pour l'éteindre
+```
+
 ## Tester en local
 
 Avec une base PostgreSQL locale vide, 16 ou plus, et `DATABASE_URL` qui la vise :

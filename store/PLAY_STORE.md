@@ -42,6 +42,7 @@ Réservé aux personnes de 18 ans ou plus. Les insultes, les demandes d'argent e
 | Public cible | 18 ans et plus uniquement |
 | Accès des mineurs | Activer le blocage des mineurs. Obligatoire pour le chat anonyme ou au hasard |
 | Publicité | Non |
+| Contenu créé par IA | Oui : Bulle répond par de courts textes, toujours marqués « IA ». Chaque réponse peut être signalée |
 | Contenu des utilisateurs | Oui : textes publics et messages privés. Signalement, blocage et modération présents |
 | Échange de coordonnées | Interdit par les règles et filtré, mais le filtre n'est pas parfait |
 | Règles de confidentialité | `/confidentialite.html` |
