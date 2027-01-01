@@ -18,11 +18,9 @@ Le serveur crée ses clés d'envoi à la première utilisation et les garde dans
 
 ## Bulle, l'IA
 
-Quand une personne publie et laisse la case cochée, Bulle lui répond en quelques mots, toujours avec la mention « IA ». Elle passe par l'AI Gateway de Vercel, sans clé dans le code, et reçoit le sujet et les textes, jamais le surnom. Elle se tait dès qu'un autre membre a répondu, et après quatre réponses. Elle est éteinte à l'installation. Pour l'allumer ou l'éteindre, dans l'éditeur SQL de Neon :
+Quand une personne publie et laisse la case cochée, Bulle lui répond en quelques mots, toujours avec la mention « IA ». Elle passe par Groq et reçoit le sujet et les textes, jamais le surnom. Elle se tait dès qu'un autre membre a répondu, et après quatre réponses.
 
-```sql
-update public.profils set suspendu = false where role = 'ia'; -- true pour l'éteindre
-```
+Elle est éteinte à l'installation. Dans l'application, un compte de modération colle la clé Groq dans Profil, Modération, puis allume Bulle. La clé est gardée dans la table `reglages`, jamais dans le code.
 
 ## Tester en local
 

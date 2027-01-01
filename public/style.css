@@ -93,6 +93,7 @@ nav [aria-current]{color:var(--ink);background:#2c211b}
 .moi_{margin-left:auto;background:#efe6dc;color:#17100c;border-radius:24px 24px 7px 24px}
 .note{color:var(--soft);font-size:14px;text-align:center}
 #accord{border-radius:30px;margin:0 12px 10px;padding:18px;display:grid;gap:12px}#accord:empty{display:none}#accord div{display:flex;gap:8px}#accord button{flex:1;background:var(--go);color:var(--gotxt)}#accord .n{background:var(--fill);color:var(--ink)}
+.dossier form{display:grid;gap:10px}
 .dossier{margin:0 14px 12px;padding:18px;display:grid;gap:12px;border-radius:32px;background:var(--fill)}
 .copie{background:var(--bg);border-radius:20px;padding:14px;overflow-wrap:anywhere;white-space:pre-line}
 .texte{overflow:auto;background:var(--bg)}.texte article{max-width:640px;margin:auto;padding:24px 20px 64px;display:grid;gap:14px}.texte h2{margin-top:14px}.texte ul{margin:0;padding-left:22px;display:grid;gap:6px}

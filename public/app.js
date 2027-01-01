@@ -6,7 +6,7 @@ const SUJETS = { confessions: 'Confessions', relations: 'Relations', sexe: 'Sexe
   etudes: 'Études', travail: 'Travail', argent: 'Argent', tech: 'Technologie', science: 'Sciences', auto: 'Voitures', nature: 'Nature', animaux: 'Animaux', politique: 'Politique', croyances: 'Croyances' }
 const LIENS = '<small class="liens"><a href="conditions.html" target="_blank">Conditions d\'utilisation</a> · <a href="confidentialite.html" target="_blank">Confidentialité</a> · <a href="protection-mineurs.html" target="_blank">Protection des mineurs</a></small>'
 const MOTIFS = { insultes: 'Insultes ou harcèlement', argent: 'Demande d\'argent', contacts: 'Partage ou demande de contacts', mineur: 'Semble mineur', danger: 'Menace ou danger' }
-let moi = null, panne = '', code = '', nomCode = '', noms = [], attend = null, choix = [], toastT
+let moi = null, panne = '', code = '', nomCode = '', noms = [], attend = null, regIa = null, choix = [], toastT
 let liste = null, suite = false, num = 0, filtre = '', murY = 0, murLe = 0, fil = null, sujetEcrit = '', brouillon = {}
 // Conversations. « decalage » corrige l'horloge du téléphone avec celle du serveur.
 let convs = null, conv = null, decalage = 0, cherche = 0, nouveau = false, finies = [], bloques = null, dossiers = null, exclus = [], lecture = 0, bouge = 0, reluLe = 0
@@ -151,6 +151,7 @@ const aEnregistrer = () => choix.length && [...choix].sort().join() !== [...(moi
 const points = (id, moi_, qui) => `<button class="ic" data-a="options:${id}:${moi_ ? 1 : ''}" aria-label="Options pour le texte de ${esc(qui)}"><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></button>`
 const carte = (t, seule) => `<article class="th ${sombre(t.surnom)}"><div class="who">${motif(t.surnom, 46)}<span>${esc(t.surnom)}<br><i>${SUJETS[t.sujet] || 'Nouveau sujet'}, ${quand(t.cree_le)}</i></span>${points(t.id, t.a_moi, t.surnom)}</div><p class="big">${esc(t.texte)}</p>${seule ? '' : `<button class="verre" data-a="go:pensee-${t.id}">Lire et répondre</button>`}</article>`
 const suiteFil = () => carte(fil, 1) + fil.reponses.map(r => `<div class="re">${visage(r, 36)}<div><b>${esc(r.surnom)}</b>${r.ia ? ' <i class="ia">IA</i>' : ''}<p>${esc(r.texte)}</p></div>${points(r.id, r.a_moi, r.surnom)}</div>`).join('') + (attend?.id === fil.id ? `<div class="re" role="status">${visage({ ia: 1 }, 36)}<div><b>Bulle</b> <i class="ia">IA</i><p class="ecrit">écrit…</p></div></div>` : fil.reponses.length ? '' : '<p class="pad"><small>Pas encore de réponse.</small></p>')
+const reglageIa = () => `<h3 class="t">Bulle, l'IA</h3><section class="dossier"><p>${!regIa.cle ? 'Il manque la clé Groq.' : regIa.active ? 'Bulle est allumée.' : 'La clé est enregistrée. Bulle est éteinte.'}</p>${regIa.essai ? `<p class="copie">« J'ai raté mon entretien ce matin, je me sens nul. »<br><b>Bulle :</b> ${esc(regIa.essai)}</p>` : ''}${regIa.cle ? `<div class="chips"><button class="chip" data-a="allumer:${regIa.active ? 0 : 1}">${regIa.active ? 'Éteindre' : 'Allumer'} Bulle</button></div>` : ''}<form data-f="cleIa"><label for="cle-ia">${regIa.cle ? 'Changer la clé' : 'Clé Groq'}</label><input id="cle-ia" type="password" autocomplete="off" autocapitalize="none" required><button class="go">Enregistrer et essayer</button></form><small>La clé reste sur le serveur. Personne ne peut la relire ici.</small></section>`
 const onglets = p => `<nav aria-label="Principal">${[['mur', 'Mur', 'M4 5h16M4 12h16M4 19h10'], ['salon', 'Salon', 'M12 3a9 9 0 1 0 9 9M12 8a4 4 0 1 0 4 4M17 3l4 4M21 3l-4 4'], ['conversations', 'Conversations', 'M4 5h16v11H10l-5 4v-4H4z'], ['profil', 'Profil', 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1-4 4-6 8-6s7 2 8 6']].map(([k, n, d]) => `<button data-a="go:${k}" class="${k === 'conversations' && nouveau ? 'neuf' : ''}" ${p === k ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>${n}</button>`).join('')}</nav>`
 
 const V = {
@@ -159,7 +160,7 @@ const V = {
   panne: () => `<div class="salon">${vedette(bulle(150, 1))}<h1>Pas de connexion</h1><p>${esc(panne)}</p><button class="go" data-a="reessayer">Réessayer</button></div>`,
   suspendu: () => `<div class="salon">${vedette(bulle(150, 1))}<h1>Compte suspendu</h1><p>La modération a suspendu ce compte après un ou plusieurs signalements. Tu ne peux plus lire ni écrire.</p><button class="go" data-a="sortir">Se déconnecter</button><button class="txt" data-a="verif:suppression">Supprimer mon compte</button>${LIENS}</div>`,
   bloques: () => `${retour('Personnes bloquées', 'profil')}<div class="scr">${err}${!bloques ? '<p class="pad">Chargement…</p>' : bloques.map(b => `<div class="rang">${motif(b.surnom, 46)}<span><b>${esc(b.surnom)}</b></span><button class="alt" data-a="debloquer:${b.id}">Débloquer</button></div>`).join('') || '<p class="pad">Tu n\'as bloqué personne.</p>'}</div>`,
-  moderation: () => `${retour('Modération', 'profil')}<div class="scr">${err}${!dossiers ? '<p class="pad">Chargement…</p>' : dossiers.map((d, i) => `<section class="dossier"><h3>${d.motifs.map(m => MOTIFS[m]).join(', ')}</h3><small>${{ pensee: 'Pensée', reponse: 'Réponse', conversation: 'Conversation' }[d.origine]} de ${esc(d.surnom || 'un compte supprimé')}, ${quand(d.cree_le)}.${d.plusieurs ? ' Signalé par plusieurs personnes.' : ''}${d.deja_averti ? ' Déjà averti.' : ''}</small><p class="copie">${esc(d.copie)}</p><div class="chips"><button class="chip" data-a="traiter:${i}:classer">Classer</button>${d.origine !== 'conversation' ? `<button class="chip" data-a="traiter:${i}:retirer">Retirer le texte</button>` : ''}${d.surnom ? `<button class="chip" data-a="traiter:${i}:avertir">Avertir</button><button class="chip bad" data-a="traiter:${i}:suspendre">Suspendre</button>` : ''}</div></section>`).join('') || '<p class="pad">Aucun signalement à traiter.</p>'}${exclus.length ? `<h3 class="t">Comptes suspendus</h3>${exclus.map(x => `<div class="rang"><span><b>${esc(x.surnom)}</b></span><button class="alt" data-a="lever:${esc(x.surnom)}">Rétablir</button></div>`).join('')}` : ''}</div>`,
+  moderation: () => `${retour('Modération', 'profil')}<div class="scr">${err}${!dossiers ? '<p class="pad">Chargement…</p>' : dossiers.map((d, i) => `<section class="dossier"><h3>${d.motifs.map(m => MOTIFS[m]).join(', ')}</h3><small>${{ pensee: 'Pensée', reponse: 'Réponse', conversation: 'Conversation' }[d.origine]} de ${esc(d.surnom || 'un compte supprimé')}, ${quand(d.cree_le)}.${d.plusieurs ? ' Signalé par plusieurs personnes.' : ''}${d.deja_averti ? ' Déjà averti.' : ''}</small><p class="copie">${esc(d.copie)}</p><div class="chips"><button class="chip" data-a="traiter:${i}:classer">Classer</button>${d.origine !== 'conversation' ? `<button class="chip" data-a="traiter:${i}:retirer">Retirer le texte</button>` : ''}${d.surnom ? `<button class="chip" data-a="traiter:${i}:avertir">Avertir</button><button class="chip bad" data-a="traiter:${i}:suspendre">Suspendre</button>` : ''}</div></section>`).join('') || '<p class="pad">Aucun signalement à traiter.</p>'}${exclus.length ? `<h3 class="t">Comptes suspendus</h3>${exclus.map(x => `<div class="rang"><span><b>${esc(x.surnom)}</b></span><button class="alt" data-a="lever:${esc(x.surnom)}">Rétablir</button></div>`).join('')}` : ''}${regIa ? reglageIa() : ''}</div>`,
   salon: () => cherche ? `<div class="salon" role="status">${vedette(`<div class="ondes"><i></i><i></i></div>${motif(moi.surnom, 150)}`)}<h1>On cherche quelqu'un</h1><p id="attente">Garde l'application ouverte. Rappel : ne donne ni nom, ni numéro, ni compte, ni adresse.</p><button class="txt" data-a="annuler">Annuler</button></div>`
     : `<div class="salon">${vedette(`<div class="duo">${motif(moi.surnom, 132)}${INCONNU}</div>`)}<h1>Cinq minutes avec quelqu'un</h1><p>Une personne au hasard. Vous continuez seulement si vous le voulez tous les deux.</p>${err}<button class="go" data-a="commencer">Commencer une conversation</button></div>`,
   conversations: () => {
@@ -208,7 +209,7 @@ async function ouvrir() {
   } else if (p === 'bloques') {
     dessiner(); bloques = await rpc('mes_blocages'); if (page() === p) dessiner()
   } else if (p === 'moderation') {
-    dessiner(); [dossiers, exclus] = await Promise.all([rpc('a_traiter'), rpc('suspendus')]); if (page() === p) dessiner()
+    dessiner(); [dossiers, exclus, regIa] = await Promise.all([rpc('a_traiter'), rpc('suspendus'), rpc('regler_ia')]); if (page() === p) dessiner()
   } else if (p === 'mur') {
     if (Date.now() - murLe > 3e5) liste = null
     if (!liste) { murY = 0; dessiner(); await chargerMur() }
@@ -274,6 +275,7 @@ const A = {
   async bloquer2(id) { await rpc('bloquer', { p_id: id }); A.fermer(); liste = null; toast('Personne bloquée.'); if (['mur', 'pensee'].includes(page())) { fil = null; aller('mur') } else await ouvrir() },
   async debloquer(id) { await rpc('debloquer', { p_id: id }); liste = null; await ouvrir() },
   async traiter(i, d) { const x = dossiers[i]; await rpc('traiter', { p_cible: x.cible, p_surnom: x.surnom, p_decision: d }); liste = null; await ouvrir(); toast('Signalement traité.') },
+  async allumer(v) { regIa = { ...regIa, ...await rpc('regler_ia', { active: v === '1' }) }; moi = await rpc('moi'); dessiner(); toast(regIa.active ? 'Bulle est allumée.' : 'Bulle est éteinte.') },
   async lever(s) { await rpc('lever_suspension', { p_surnom: s }); await ouvrir(); toast('Compte rétabli.') },
   reessayer: () => demarrer(),
   async accepter() { await rpc('accepter_conditions'); await charger(); aller('mur') },
@@ -316,6 +318,7 @@ const A = {
   fermer() { $('#dlg').close() },
 }
 const F = {
+  async cleIa() { regIa = await rpc('regler_ia', { cle: $('#cle-ia').value }); dessiner(); toast('Clé enregistrée.') },
   async inscription() {
     if (!noms.length) await A.autre()
     const r = await rpc('inscription', { ...noms[0], mot_de_passe: $('#pw').value, majeur: $('#age').checked }).catch(async x => { if (x.statut === 409) await A.autre(); throw x })
