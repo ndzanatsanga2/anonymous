@@ -273,6 +273,8 @@ r = await compte('suppression', { mot_de_passe: P }, { jeton: D }); ok('D suppri
   for (const t of ['Mort de rire au boulot', 'Mon téléphone est mort', 'Je me coupe les cheveux', 'Je veux finir mes études']) { r = await dire(t); ok('pas de fausse alerte : ' + t, r.l[0]?.texte === 'ah ok', r) }
   dit = '« Désolé·e 😬 c’est chaud ❤️ tkt. »'; r = await dire('Emojis'); ok('ni emoji, ni « ·e », ni guillemets, ni majuscule, ni point', r.l[0]?.texte === "désolé c'est chaud tkt", r)
   dit = '1. Oups, c’est chaud\n2. Je comprends\n- Et le chauffeur t’a vu en plus'; r = await dire('Trois versions'); ok('la version sans formule toute faite est gardée', r.l[0]?.texte === "et le chauffeur t'a vu en plus", r)
+  dit = 'mdr le mois va être long\nmdr\nt’as craqué sur quoi'; r = await dire('Jai tout dépensé, le mois va être long'); ok('une version qui répète la personne est écartée', r.l[0]?.texte === "t'as craqué sur quoi", r)
+  dit = 'oups'; r = await dire('Rien de bon'); ok('rien de bon : l\'autre modèle est essayé, puis la moins mauvaise est gardée', vu.length === 2 && r.l[0]?.texte === 'oups', r)
   dit = 'ok'; r = await dire('Je te bloque'); await rpc('signaler', { p_id: r.l[0].id, p_motif: 'insultes' }, C); ok('une réponse de Bulle se signale', !!await cas(r.l[0].id))
   { etat = [429, 200]; const q = await dire('Relais', true, A2); ok('le second modèle prend le relais', q.l.length === 1 && vu.length === 2 && vu[0].d.model !== vu[1].d.model, q); etat = 200 }
   await rpc('bloquer', { p_id: r.l[0].id }, C); ok('Bulle bloquée : plus proposée', (await rpc('moi', {}, C)).d.ia === false); r = await dire('Après blocage'); ok('Bulle bloquée : rien n\'est envoyé', !vu.length && !r.l.length, r)

@@ -214,11 +214,15 @@ const EXEMPLES = [['j\'ai dormi 3h et j\'ai une réunion là', '3h ?? t\'as int�
 const FACONS = ['Cette fois, réagis sans poser de question.', 'Cette fois, réagis sans poser de question.', 'Cette fois, fais très court : moins de dix mots.', 'Cette fois, réagis puis pose une seule petite question, précise.', 'Cette fois, réagis puis pose une seule petite question, précise.']
 // Trois versions sont demandées ; la première sans formule toute faite est gardée.
 const BANAL = /c'est (trop |vraiment |super |grave )?(chaud|dur|relou|lourd|chiant)|trop relou|\boups\b|je comprends|ça te (touche|pèse|pousse)|tu gères|déjà pensé|n'hésite|le temps (fait|guérit)|dans ta tête|ton propre chemin|je suis là|courage à toi|^ah ouais quand même$|tkt\.?$|\(e\)/i
+// Vrai si la réponse reprend trois mots de suite de la personne.
+const mots = t => t.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, ' ').trim().split(' ')
+const repete = (t, lu) => { const l = ` ${mots(lu).join(' ')} `; return mots(t).some((_, i, m) => i > 1 && l.includes(` ${m.slice(i - 2, i + 1).join(' ')} `)) }
 const melanger = t => t.map(x => [Math.random(), x]).sort((a, b) => a[0] - b[0]).map(x => x[1])
 // Le deuxième modèle prend le relais si le premier est indisponible ou a atteint sa limite gratuite.
 const MODELES = [{ model: 'qwen/qwen3.8-27b', reasoning_effort: 'none', max_completion_tokens: 250 }, { model: 'openai/gpt-oss-120b', reasoning_effort: 'medium', include_reasoning: false, max_completion_tokens: 2000 }]
 async function demander(cle, messages) {
   const aide = AIDE[+messages.some(x => x.content === AIDE[0])]; if (enDetresse(messages.at(-1).content)) return aide
+  let secours = ''
   const signal = AbortSignal.timeout(12e3), exemples = melanger(EXEMPLES).slice(0, 8).map(([q, t]) => `« ${q} » : ${t}`).join('\n'); let statut
   for (const m of MODELES) {
     const r = await fetch((process.env.IA_URL ?? 'https://api.groq.com/openai') + '/v1/chat/completions', { method: 'POST', signal, headers: { Authorization: 'Bearer ' + cle, 'Content-Type': 'application/json' },
@@ -230,10 +234,12 @@ async function demander(cle, messages) {
       if (!t || /^RIEN\b|^(I['’]m sorry|Sorry|I can(['’]t|not))\b/i.test(t)) return ''
       if (/^AIDE\b/m.test(t)) return aide
       const l = t.split('\n').map(x => arranger(x.replace(/^\s*(\d+[.)]|[-*•])\s+/, ''))).filter(Boolean)
-      return l.find(x => x.length <= 160 && !BANAL.test(x)) ?? l[0] ?? ''
+      const bon = l.find(x => x.length > 9 && x.length <= 160 && !BANAL.test(x) && !repete(x, messages.at(-1).content)); if (bon) return bon
+      secours ||= l[0]; continue
     }
     statut = r.status; if (statut === 401 || statut === 403) break
   }
+  if (secours) return secours
   throw Object.assign(Error('ia'), { code: statut })
 }
 const cleIa = async () => (await base.query("select valeur from public.reglages where cle = 'ia'")).rows[0]?.valeur
