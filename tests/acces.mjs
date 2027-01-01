@@ -267,7 +267,10 @@ r = await compte('suppression', { mot_de_passe: P }, { jeton: D }); ok('D suppri
   l = await suite(r.id, 'Merci'); ok('Bulle se tait dès qu\'une personne a répondu', l.length === 3 && !vu.length, l)
   dit = 'Écris-moi au 699 12 34 56 ' + 'x'.repeat(400); r = await dire('Texte long'); ok('réponse filtrée et coupée à 280', r.l[0].texte.length <= 280 && !r.l[0].texte.includes('699'), r)
   for (const [nom, d, f, e] of [['RIEN', 'RIEN', 'stop', 200], ['refus', 'non', 'content_filter', 200], ['réponse coupée', 'Je pen', 'length', 200], ['vide', '', 'stop', 200], ['refus en anglais', 'I’m sorry, but I can’t comply with that.', 'stop', 200], ['panne', 'x', 'stop', 500], ['limite gratuite', 'x', 'stop', 429]]) { [dit, fin, etat] = [d, f, e]; r = await dire('Cas ' + nom); ok('pensée publiée, Bulle se tait : ' + nom, r.s === 200 && vu.length === (e === 200 ? 1 : 2) && !r.l.length, r) }
-  [dit, fin, etat] = ['ok', 'stop', 200]; r = await dire('Je te bloque'); await rpc('signaler', { p_id: r.l[0].id, p_motif: 'insultes' }, C); ok('une réponse de Bulle se signale', !!await cas(r.l[0].id))
+  [dit, fin, etat] = ['AIDE', 'stop', 200]; r = await dire('Détresse'); ok('détresse : texte écrit à l\'avance, entier', /^Merci d'avoir osé.*urgences.*que moi\.$/.test(r.l[0]?.texte), r)
+  l = await suite(r.id, 'Je sais plus'); ok('détresse : second texte ensuite', /^Je te lis.*urgences.*compte\.$/.test(l[2]?.texte), l)
+  await sql("delete from limites where action = 'ia'"); dit = 'désolé·e 😬 c’est chaud ❤️ tkt'; r = await dire('Emojis'); ok('ni emoji ni « ·e »', r.l[0]?.texte === "désolé c'est chaud tkt", r)
+  dit = 'ok'; r = await dire('Je te bloque'); await rpc('signaler', { p_id: r.l[0].id, p_motif: 'insultes' }, C); ok('une réponse de Bulle se signale', !!await cas(r.l[0].id))
   { etat = [429, 200]; const q = await dire('Relais', true, A2); ok('le second modèle prend le relais', q.l.length === 1 && vu.length === 2 && vu[0].d.model !== vu[1].d.model, q); etat = 200 }
   await rpc('bloquer', { p_id: r.l[0].id }, C); ok('Bulle bloquée : plus proposée', (await rpc('moi', {}, C)).d.ia === false); r = await dire('Après blocage'); ok('Bulle bloquée : rien n\'est envoyé', !vu.length && !r.l.length, r)
   r = await entrer('Bulle', P); ok('personne ne se connecte comme Bulle', r.s === 403, r)
