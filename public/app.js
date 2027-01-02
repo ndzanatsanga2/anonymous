@@ -24,7 +24,31 @@ const IPHONE = /iPhone|iPad|iPod/.test(navigator.userAgent), IOS = /iP(?:hone|ad
 const iosAncien = IOS && +IOS[1] + IOS[2] / 100 < 16.04 // pas de notifications avant iOS 16.4
 const installee = () => navigator.standalone || matchMedia('(display-mode: standalone)').matches
 const boutonInstaller = () => installee() ? '' : '<button class="alt" data-a="installer">Installer l\'application</button>'
-addEventListener('beforeinstallprompt', e => { e.preventDefault(); invite = e })
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); invite = e; proposer() })
+const TABLETTE = /Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1, ANDROID = /Android/.test(navigator.userAgent) // un iPad récent se présente comme un Mac
+// Lien ouvert dans WhatsApp, Instagram, TikTok… : l'installation n'y marche pas. Chrome sur un vieil iPhone non plus.
+const dansAutre = () => /FBAN|FBAV|FB_IAB|Instagram|TikTok|musical_ly|Bytedance|Snapchat|WhatsApp|; wv\)/i.test(navigator.userAgent) || (IPHONE || TABLETTE) && !/Safari\//.test(navigator.userAgent) || iosAncien && /CriOS|FxiOS|EdgiOS/.test(navigator.userAgent)
+const dessin = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`
+const PARTAGER = dessin('M12 15V3M8 7l4-4 4 4M8 11H5v10h14V11h-3'), TROIS = dessin('M4 12h.5M11.750 12h.5M19.500 12h.5'), AJOUTER = dessin('M4 4h16v16H4zM12 8v8M8 12h8'), FAIT = dessin('M5 12l5 5 9-10'), COPIER = dessin('M9 9h11v12H9zM5 15V3h10')
+function guideInstaller() {
+  const u = navigator.userAgent, ios = IPHONE || TABLETTE, safari = ios && !/CriOS|FxiOS|EdgiOS/.test(u), v26 = safari && /Version\/(\d+)/.exec(u)?.[1] >= 26, tel = safari && /iPhone|iPod/.test(u)
+  const autre = dansAutre(), nav = ios ? 'Safari' : 'Chrome'
+  const pas = autre ? [[TROIS, `Ouvre le menu de cette page, puis choisis « Ouvrir dans ${nav} » ou « Ouvrir dans le navigateur ».`], [COPIER, `Si tu ne le trouves pas, copie le lien et colle-le dans ${nav}.`]]
+    : ios ? [v26 && tel ? [TROIS, 'Touche les trois points en bas à droite, puis « Partager ».'] : [PARTAGER, `Touche le bouton Partager, ${tel ? 'en bas' : 'en haut'} de l'écran.`], [AJOUTER, 'Fais défiler et choisis « Sur l\'écran d\'accueil ».'], [FAIT, 'Touche « Ajouter ».']]
+      : [[TROIS, 'Dans Chrome, ouvre le menu : les trois points.'], [AJOUTER, 'Choisis « Installer l\'application » ou « Ajouter à l\'écran d\'accueil ».']]
+  feuille(`<div class="in"><h2>${autre ? `Ouvre d'abord dans ${nav}` : 'Installe Anonymous'}</h2><p>${autre ? 'Ici, l\'application ne peut pas s\'installer.' : !ios ? 'Elle s\'ouvrira depuis ton écran d\'accueil, comme les autres.' : moi ? 'Au premier lancement, reconnecte-toi avec ton surnom et ton mot de passe.' : 'Fais-le avant de t\'inscrire : tu n\'auras pas à te reconnecter.'}</p><ol class="pas">${pas.map(([d, t]) => `<li>${d}<span>${t.replace(/« /g, '«\u00a0').replace(/ »/g, '\u00a0»')}</span></li>`).join('')}</ol>${err}${autre ? '<button class="go" data-a="copierSite">Copier le lien</button>' : ''}<button class="txt" data-a="fermer">Plus tard</button>${tel && !autre ? `<i class="vers${v26 ? ' droite' : ''}">${dessin('M12 4v16M5 13l7 7 7-7')}</i>` : ''}</div>`)
+}
+// Sur téléphone, propose l'installation dès l'ouverture du lien, une fois par semaine au plus. Jamais pendant qu'on écrit.
+function proposer() {
+  if (installee() || !(IPHONE || TABLETTE || ANDROID)) return
+  setTimeout(() => {
+    if (!pret || ANDROID && !invite && !dansAutre() || !['accueil', 'mur', 'pensee'].includes(page()) || $('#dlg').open || $('#d-reponse')?.value || /INPUT|TEXTAREA/.test(document.activeElement?.tagName)) return
+    try { if (Date.now() - localStorage.installer < 6048e5) return; localStorage.installer = Date.now() } catch { return }
+    if (invite) feuille('<div class="in"><h2>Installe Anonymous</h2><p>Elle s\'ouvrira depuis ton écran d\'accueil, comme les autres. C\'est gratuit et ça prend quelques secondes.</p><button class="go" data-a="installer">Installer</button><button class="txt" data-a="fermer">Plus tard</button></div>')
+    else guideInstaller()
+  }, 1000)
+}
+let pret = false // vrai une fois le premier écran affiché
 addEventListener('appinstalled', () => { invite = null; document.querySelector('[data-a=installer]')?.remove(); toast('Application installée.') })
 
 // Notifications. « avis » : l'abonnement de cet appareil, ou null.
@@ -43,11 +67,11 @@ const boutonAvis = () => `<button class="alt" data-a="avis">${avis ? 'Désactive
 // Après un commentaire, propose les notifications. Une fois par semaine au plus, et plus jamais si la personne les a désactivées.
 function inviter() {
   const aInstaller = IPHONE && !iosAncien && !installee()
-  let vu; try { vu = localStorage.invite } catch { return }
+  const cle = aInstaller ? 'installer' : 'invite'; let vu; try { vu = localStorage[cle] } catch { return }
   if (avis || vu && !(Date.now() - vu > 6048e5) || !aInstaller && (!avisPossible() || Notification.permission === 'denied')) return
   setTimeout(() => {
     if (avis || page() !== 'pensee' || $('#dlg').open || $('#d-reponse')?.value) return
-    localStorage.invite = Date.now()
+    localStorage[cle] = Date.now()
     feuille(`<div class="in"><h2>Savoir quand on te répond ?</h2><p>${aInstaller ? 'Mets d\'abord Anonymous sur ton écran d\'accueil : sur iPhone, les notifications ne marchent que comme ça. Ensuite, active-les dans ton profil.' : 'Active les notifications. En les touchant, tu arrives directement sur le commentaire.'}</p><button class="go" data-a="${aInstaller ? 'installer">Comment l\'installer' : 'activerAvis">Activer les notifications'}</button><button class="txt" data-a="fermer">Plus tard</button></div>`)
   }, 1500)
 }
@@ -424,12 +448,10 @@ const A = {
     redessiner(); toast('Notifications activées.')
   },
   async installer() {
-    if (invite) { const e = invite; invite = null; await e.prompt(); return }
-    const ios = IPHONE || /Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1
-    feuille(`<div class="in"><h2>Installer l'application</h2><ol>${(ios
-      ? ['Ouvre cette page dans Safari.', 'Touche le bouton Partager : un carré avec une flèche vers le haut.', 'Choisis « Sur l\'écran d\'accueil », puis « Ajouter ».']
-      : ['Ouvre cette page dans Chrome.', 'Ouvre le menu du navigateur : les trois points.', 'Choisis « Installer l\'application » ou « Ajouter à l\'écran d\'accueil ».']).map(x => `<li>${x}</li>`).join('')}</ol>${ios ? '<p>Au premier lancement, reconnecte-toi avec ton surnom et ton mot de passe.</p>' : ''}<button class="go" data-a="fermer">J'ai compris</button></div>`)
+    if (!invite) return guideInstaller()
+    const e = invite; invite = null; A.fermer(); await e.prompt()
   },
+  copierSite() { const l = location.origin + (apres ? '/#' + apres : /^#pensee-/.test(location.hash) ? '/' + location.hash : ''); return navigator.clipboard.writeText(l).then(() => { A.fermer(); toast('Lien copié.') }, () => { throw Error('Copie impossible. Le lien : ' + l) }) },
   fermer() { $('#dlg').close() },
 }
 const F = {
@@ -505,7 +527,7 @@ setInterval(async () => {
 setInterval(tic, 500); setInterval(relire, 1e3); document.addEventListener('visibilitychange', () => relire(true))
 setInterval(() => { if (cherche && !document.hidden) lancer(chercher, $('#view')) }, 4e3)
 document.addEventListener('scroll', e => { if (page() === 'mur' && liste && e.target.className === 'scr') murY = e.target.scrollTop }, true)
-addEventListener('hashchange', () => { window.reprise = false; cible = ''; tous = false; if ($('#dlg').open) $('#dlg').close(); route() })
+addEventListener('hashchange', () => { window.reprise = false; cible = ''; tous = false; if ($('#dlg').open) $('#dlg').close(); route(); proposer() })
 // Mise à jour sans rien fermer. L'application compare sa version à celle du serveur ; si elle a changé, la nouvelle se
 // télécharge en arrière-plan, puis l'application se relance quand rien n'est en cours, en gardant l'écran et la lecture.
 const VERSION = 'version-locale', SW = navigator.serviceWorker, ESSAI = 6e5
@@ -564,6 +586,7 @@ async function demarrer() {
   if (r && r.mur && moi) { ({ liste, num, suite, filtre, jour } = r.mur); murY = r.haut; murLe = Date.now() }
   await route()
   if (window.reprise) { window.reprise = false; dessiner(); if ($('.scr')) $('.scr').scrollTop = r.haut; if ($('.file')) $('.file').scrollLeft = r.gauche }
+  pret = true; proposer()
 }
 demarrer()
 })()
