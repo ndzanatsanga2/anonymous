@@ -19,6 +19,7 @@ function traduire(z) {
   if (z.nodeType === 3) return un(z)
   if (z.nodeType !== 1) return
   const w = document.createTreeWalker(z, 4); while (w.nextNode()) un(w.currentNode)
+  for (const e of [z, ...z.querySelectorAll('a[href]')]) { const v = window.EN.pages[e.getAttribute('href')]; if (v) e.setAttribute('href', v) }
   for (const e of [z, ...z.querySelectorAll('[aria-label],[placeholder],[alt]')]) for (const a of ['aria-label', 'placeholder', 'alt']) { const o = e.getAttribute(a), v = o && T(o); if (v && v !== o) e.setAttribute(a, v) }
 }
 // La même liste est dans la base (fonction sujets_connus).

@@ -33,11 +33,11 @@ Nouveau sujet|New topic
 Amour|Love
 Travail et argent|Work and money
 Foi|Faith
-Conditions d'utilisation|Terms of use (in French)
-conditions d'utilisation|terms of use (in French)
-Confidentialité|Privacy (in French)
-Politique de confidentialité|Privacy policy (in French)
-Protection des mineurs|Child safety (in French)
+Conditions d'utilisation|Terms of use
+conditions d'utilisation|terms of use
+Confidentialité|Privacy
+Politique de confidentialité|Privacy policy
+Protection des mineurs|Child safety
 Insultes ou harcèlement|Insults or harassment
 Demande d'argent|Asking for money
 Partage ou demande de contacts|Sharing or asking for contact details
@@ -475,6 +475,7 @@ Pardonner une infidélité ?|Forgive cheating?
 Possible|Possible
 Jamais|Never
 Quelle vérité as-tu apprise trop tard ?|What truth did you learn too late?`.split('\n').map(l => l.split('|'))),
+  pages: { 'conditions.html': 'terms.html', 'confidentialite.html': 'privacy.html', 'protection-mineurs.html': 'child-safety.html' },
   // Phrases qui contiennent un nombre, un surnom ou une date. « t » traduit un morceau.
   formes: [
     [/^il y a (\d+) (min|h|j)$/, (t, n, u) => `${n} ${u === 'j' ? 'd' : u} ago`],

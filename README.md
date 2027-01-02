@@ -48,6 +48,6 @@ Pour nommer une personne, dans l'éditeur SQL de Neon :
 update public.profils set role = 'moderateur' where surnom = 'SON_SURNOM';
 ```
 
-Langue des menus : les textes sont écrits en français dans `public/app.js`, et `public/en.js` les traduit à l'affichage (une ligne = « français|anglais »). Un texte ajouté ou changé dans l'application, `api/index.js` ou `db/` doit donc être ajouté aussi dans `public/en.js`, sinon il reste en français. Ce que les membres écrivent porte `translate="no"` et n'est jamais traduit.
+Langue des menus : les textes sont écrits en français dans `public/app.js`, et `public/en.js` les traduit à l'affichage (une ligne = « français|anglais »). Un texte ajouté ou changé dans l'application, `api/index.js` ou `db/` doit donc être ajouté aussi dans `public/en.js`, sinon il reste en français. Ce que les membres écrivent porte `translate="no"` et n'est jamais traduit. Les pages légales existent en deux versions à garder identiques : `conditions`/`terms`, `confidentialite`/`privacy`, `protection-mineurs`/`child-safety`, `suppression`/`delete-account`.
 
 Les polices Figtree et Archivo sont sous licence SIL OFL 1.1. Le logo et les personnages de profil sont des dessins originaux, faits par le code (`bulle` et `motif` dans `public/app.js`). Aucune photo.

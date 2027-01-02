@@ -46,9 +46,9 @@ Réservé aux personnes de 18 ans ou plus. Les insultes, les demandes d'argent e
 | Contenu créé par IA | Oui : Bulle répond par de courts textes, toujours marqués « IA ». Chaque réponse peut être signalée |
 | Contenu des utilisateurs | Oui : textes publics et messages privés. Signalement, blocage et modération présents |
 | Échange de coordonnées | Interdit par les règles et filtré, mais le filtre n'est pas parfait |
-| Règles de confidentialité | `/confidentialite.html` |
-| Suppression du compte | `/suppression.html` |
-| Protection des mineurs | `/protection-mineurs.html`, avec le nom et l'adresse d'une personne à contacter |
+| Règles de confidentialité | `/confidentialite.html` (anglais : `/privacy.html`) |
+| Suppression du compte | `/suppression.html` (anglais : `/delete-account.html`) |
+| Protection des mineurs | `/protection-mineurs.html` (anglais : `/child-safety.html`), avec le nom et l'adresse d'une personne à contacter |
 | Accès pour l'examen | Un compte d'essai créé pour Google, surnom et mot de passe |
 
 **Sécurité des données**
