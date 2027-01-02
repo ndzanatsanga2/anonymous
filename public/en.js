@@ -305,6 +305,10 @@ Traduction de mes textes|Translation of my texts
 Les autres les lisent dans leur langue|Others read them in their language
 Tes textes peuvent être traduits.|Your texts can be translated.
 Tes textes ne seront pas traduits.|Your texts won't be translated.
+Voir|View
+Rien pour le moment|Nothing yet
+Les réponses à tes pensées et à tes commentaires arriveront ici.|Replies to your thoughts and comments will show up here.
+Même quand l'application est fermée|Even when the app is closed
 Nouveau : la traduction|New: translation
 Un bouton « Traduire » permet de lire les textes écrits dans une autre langue. Le texte est alors envoyé à une IA, Groq, sans le surnom. Les messages privés ne sont jamais traduits.|A “Translate” button lets you read texts written in another language. The text is then sent to an AI, Groq, without the nickname. Private messages are never translated.
 Les autres peuvent-ils traduire tes textes ? Tu pourras changer d'avis dans ton profil.|Can others translate your texts? You can change your mind in your profile.
@@ -503,6 +507,8 @@ Quelle vérité as-tu apprise trop tard ?|What truth did you learn too late?`.sp
     [/^(Pensée|Réponse|Conversation) de (.+), (à l'instant|il y a [^.]+)\.( Signalé par plusieurs personnes\.)?( Déjà averti\.)?$/, (t, o, s, d, p, a) => `${{ Pensée: 'Thought', Réponse: 'Reply', Conversation: 'Chat' }[o]} by ${t(s)}, ${t(d)}.${p ? ' Reported by several people.' : ''}${a ? ' Already warned.' : ''}`],
     [/^(.+), (à l'instant|il y a .+)$/, (t, s, d) => `${t(s)}, ${t(d)}`],
     [/^(\S+) actifs en 24 h$/, (t, n) => `${n} active in 24 h`],
+    [/^Notifications, (\d+) à lire$/, (t, n) => `Notifications, ${n} unread`],
+    [/^(\S+) a répondu à (ta pensée|ton sondage|ta confession|ton commentaire|ton message)$/, (t, s, q) => `${s} replied to your ${{ 'ta pensée': 'thought', 'ton sondage': 'poll', 'ta confession': 'confession', 'ton commentaire': 'comment', 'ton message': 'message' }[q]}`],
     [/^Dernier message (.+)$/, (t, d) => 'Last message ' + t(d)],
     [/^(Voir|Masquer) (\d+) réponses?$/, (t, v, n) => `${v === 'Voir' ? 'Show' : 'Hide'} ${n} ${n === '1' ? 'reply' : 'replies'}`],
     [/^(\d+) sujets? suivis?$/, (t, n) => `Following ${n} topic${n === '1' ? '' : 's'}`],
@@ -511,7 +517,6 @@ Quelle vérité as-tu apprise trop tard ?|What truth did you learn too late?`.sp
     [/^Vous êtes d'accord tous les deux : (.+) de plus\.$/, (t, d) => `You both agreed: ${t(d)} more.`],
     [/^Options pour le texte de (.+)$/, (t, s) => 'Options for the text by ' + s],
     [/^Répondre à (.+)$/, (t, s) => 'Reply to ' + s],
-    [/^à (\S+)( : [^]*)?$/, (t, s, x) => `to ${s}${(x || '').replace(' :', ':')}`],
     [/^, pas (\S+)\.$/, (t, s) => `, not ${s}.`],
     [/^Signé (\S+)\. Les autres peuvent partager ton texte en image, sans surnom\. Trois par jour au plus\. N'écris ni nom, ni adresse, ni numéro : ils sont masqués\.$/, (t, s) => `Signed ${s}. Others can share your text as an image, without the nickname. Three a day at most. Don't write any name, address or number: they get hidden.`],
     [/^Copie impossible\. Le lien : (.+)$/, (t, l) => `Couldn't copy. The link: ${l}`],

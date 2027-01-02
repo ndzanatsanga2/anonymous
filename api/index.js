@@ -10,7 +10,7 @@ base.on('error', e => console.error('base', e.code)) // connexion inactive ferm√
 const LIGNES = ['mur', 'mes_conversations', 'conversations_finies', 'mes_blocages', 'a_traiter', 'suspendus']
 const VALEUR = ['moi', 'mes_chiffres', 'choisir_sujets', 'publier', 'repondre', 'modifier', 'supprimer', 'masquer', 'signaler', 'lire_pensee', 'chercher', 'arreter_recherche',
   'ecrire', 'decider', 'quitter', 'lire_conversation', 'bloquer', 'debloquer', 'traiter', 'lever_suspension', 'avertissement_lu', 'accepter_conditions',
-  'voter', 'moi_aussi', 'suivante', 'aujourdhui', 'salons', 'autoriser_traduction', 'compteurs']
+  'voter', 'moi_aussi', 'suivante', 'aujourdhui', 'salons', 'autoriser_traduction', 'compteurs', 'mes_avis', 'avis_lus', 'nouveautes']
 const COOKIE = '__Host-session', JOUR = 86400
 
 class Refus extends Error { constructor(m, statut = 400) { super(m); this.statut = statut } }

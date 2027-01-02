@@ -105,7 +105,7 @@ async function rpc(f, a = {}) {
   if (r.status === 401 && moi) { vider(); moi = null; aller('accueil') }
   throw Object.assign(Error(d.erreur || 'Le service a un problème. Réessaie dans un instant.'), { statut: r.status })
 }
-function vider() { liste = fil = convs = conv = jour = salons = null; mode = 'pensee'; vus = []; cherche = 0; nouveau = false; bloques = dossiers = null; finies = []; brouillon = {}; filtre = '' }
+function vider() { liste = fil = convs = conv = jour = salons = null; mode = 'pensee'; vus = []; cherche = 0; nouveau = false; avisRecus = dernierVu = null; nbAvis = 0; bloques = dossiers = null; finies = []; brouillon = {}; filtre = '' }
 async function charger() {
   vider()
   try { moi = await rpc('moi') } catch (x) { if (x.statut !== 401) throw x; moi = null }
@@ -114,8 +114,19 @@ async function charger() {
   voirNouveaux().catch(() => {}); relierAvis().catch(() => {})
   if (moi.a_avertir) feuille('<div class="in"><h2>Avertissement de la modération</h2><p>Un de tes textes a été retiré parce qu\'il ne respectait pas les règles : pas d\'insultes, pas de demande d\'argent, pas d\'informations personnelles. La prochaine fois, ton compte peut être suspendu.</p><button class="go" data-a="compris">J\'ai compris</button></div>')
 }
+// avisRecus : la liste de l'espace Notifications. nbAvis : réponses pas encore vues. dernierVu : la dernière annoncée, null à l'ouverture.
+let avisRecus = null, nbAvis = 0, dernierVu = null
+const CIBLES = { pensee: 'ta pensée', sondage: 'ton sondage', confession: 'ta confession', commentaire: 'ton commentaire', message: 'ton message' }
+const cloche = () => `<button class="ic cloche" data-a="go:notifications" aria-label="${nbAvis ? `Notifications, ${nbAvis} à lire` : 'Notifications'}">${dessin('M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4')}${nbAvis ? `<b>${nbAvis > 9 ? '9+' : nbAvis}</b>` : ''}</button>`
+function sonner(n) { nbAvis = n; const b = $('.cloche'); if (b) b.outerHTML = cloche(); $('nav [data-a="go:mur"]')?.classList.toggle('neuf', !!n) }
 async function voirNouveaux() {
-  convs = await rpc('mes_conversations'); caler(convs[0]); nouveau = convs.some(c => c.nouveau)
+  const d = await rpc('nouveautes'), x = d.dernier, avant = dernierVu; if (!moi) return
+  poserConvs(d.conversations || []); dernierVu = x ? x.id : ''; if (page() !== 'notifications') sonner(d.avis || 0)
+  // Annonce une réponse arrivée pendant que l'application est ouverte, sauf si on est déjà dessus ou en conversation.
+  if (x && avant !== null && x.id !== avant && !['notifications', 'conv'].includes(page()) && !(page() === 'pensee' && penseeId() === x.pensee)) toast(`${x.surnom} a répondu à ${CIBLES[x.quoi]}`, 'Voir', () => aller(`pensee-${x.pensee}/${x.id}`))
+}
+function poserConvs(l) {
+  convs = l; caler(convs[0]); nouveau = convs.some(c => c.nouveau)
   $('nav [data-a="go:conversations"]')?.classList.toggle('neuf', nouveau)
 }
 const caler = c => { if (c) decalage = new Date(c.maintenant) - Date.now() }
@@ -253,10 +264,11 @@ const hautMur = () => !jour ? '' : filtre === '21h' ? `<div class="banniere"><h2
 // Les réponses à un commentaire se rangent sous lui. Dans un salon, tout reste dans l'ordre, avec un rappel du message visé.
 const visee = r => r.parent && fil.reponses.find(x => x.id === r.parent)
 const racine = r => { for (let p; (p = visee(r)); r = p); return r }
+const debut = (t, n = 60) => { const s = t.replace(/\s+/g, ' ').trim(); return s.length <= n ? s : s.slice(0, n).replace(/\s\S*$/, '') + '…' } // le début, sans couper un mot
 const ecrits = n => `${n} réponse${n > 1 ? 's' : ''}`
 // « n » : nombre de réponses rangées sous ce commentaire. Elles ne s'affichent que si on le déplie.
 const reponse = (r, sous, n) => { const v = visee(r), o = ouverts.includes(r.id)
-  return `<div class="re${sous ? ' sous' : ''}" id="r-${r.id}">${visage(r, sous ? 30 : 36)}<div><b>${qui(r)}</b>${r.ia ? ' <i class="ia">IA</i>' : r.auteur ? ' <i class="au">Auteur</i>' : ''}${v && (fil.genre === 'salon' || visee(v)) ? `<small class="cite">à ${esc(v.surnom)}${fil.genre === 'salon' ? ` : ${esc(v.texte.slice(0, 70))}${v.texte.length > 70 ? '…' : ''}` : ''}</small>` : ''}<p><span translate="no">${esc(lu(r).texte)}</span>${r.modifie ? ' <small>(modifié)</small>' : ''}</p><button class="txt rep" data-a="viser:${r.id}" aria-label="Répondre à ${esc(r.surnom)}">Répondre</button>${traduction(r)}${n ? `<button class="txt rep" data-a="deplier:${r.id}" aria-expanded="${o}">${o ? 'Masquer' : 'Voir'} ${ecrits(n)}</button>` : ''}</div>${points(r.id, r.a_moi, r.surnom)}</div>` }
+  return `<div class="re${sous ? ' sous' : ''}" id="r-${r.id}">${visage(r, sous ? 30 : 36)}<div><b>${qui(r)}</b>${r.ia ? ' <i class="ia">IA</i>' : r.auteur ? ' <i class="au">Auteur</i>' : ''}${v ? `<button class="cite" data-a="revoir:${v.id}"><b>${esc(v.surnom)}</b> <span translate="no">${esc(debut(lu(v).texte, 40))}</span></button>` : ''}<p><span translate="no">${esc(lu(r).texte)}</span>${r.modifie ? ' <small>(modifié)</small>' : ''}</p><button class="txt rep" data-a="viser:${r.id}" aria-label="Répondre à ${esc(r.surnom)}">Répondre</button>${traduction(r)}${n ? `<button class="txt rep" data-a="deplier:${r.id}" aria-expanded="${o}">${o ? 'Masquer' : 'Voir'} ${ecrits(n)}</button>` : ''}</div>${points(r.id, r.a_moi, r.surnom)}</div>` }
 const commentaires = () => fil.genre === 'salon' ? fil.reponses.map(r => reponse(r)).join('') : fil.reponses.filter(r => !visee(r)).map(r => { const l = fil.reponses.filter(x => x !== r && racine(x) === r); return reponse(r, 0, l.length) + (ouverts.includes(r.id) ? l.map(x => reponse(x, 1)).join('') : '') }).join('')
 const ouvrirSous = id => { const r = fil.reponses.find(x => x.id === id), k = r && racine(r).id; if (k && !ouverts.includes(k)) ouverts.push(k) }
 // Amène un commentaire au milieu de l'écran, même s'il est replié sous un autre.
@@ -269,7 +281,7 @@ function montrer(id) {
 const suiteFil = () => fil.genre === 'salon' ? `<p class="note pad">Ici, tout le monde se parle. Les messages disparaissent après 7 jours.</p>${commentaires() || '<p class="note">Personne n\'a encore parlé. Lance la discussion.</p>'}`
   : (fil.genre === 'question' ? carteJour(fil, 1) : carte(fil, 1)) + commentaires() + (attend?.id === fil.id ? `<div class="re" role="status">${visage({ ia: 1 }, 36)}<div><b>Bulle</b> <i class="ia">IA</i><p class="ecrit">écrit…</p></div></div>` : fil.reponses.length ? '' : `<p class="pad"><small>${fil.verrou ? `${fil.options ? 'Vote ou réponds' : 'Réponds'} pour lire ce que les autres ont dit.` : 'Pas encore de réponse.'}</small></p>`) + '<div class="pad"><button class="alt" data-a="suivante">Pensée suivante</button></div>'
 // Dit à qui on répond, et rappelle le surnom tiré pour une confession.
-const ici = () => { const v = cible && fil.reponses.find(r => r.id === cible); if (v) return `<span>Tu réponds à <b>${v.a_moi ? 'toi-même' : esc(v.surnom)}</b></span><button type="button" class="txt" data-a="viser:">Annuler</button>`
+const ici = () => { const v = cible && fil.reponses.find(r => r.id === cible); if (v) return `<span>Tu réponds à <b>${v.a_moi ? 'toi-même' : esc(v.surnom)}</b><small class="cite" translate="no">${esc(debut(lu(v).texte))}</small></span><button type="button" class="txt" data-a="viser:">Annuler</button>`
   return fil.genre === 'confession' && fil.a_moi ? `<span>Ici, tu es <b>${esc(fil.surnom)}</b>, pas ${esc(moi.surnom)}.</span>` : '' }
 // Redessine la pensée sans toucher au texte en cours de saisie.
 function majFil(fin) { const z = $('.scr'); if (page() !== 'pensee' || !fil || !z) return; const y = z.scrollTop, bas = fin || fil.genre === 'salon' && z.scrollHeight - y - z.clientHeight < 120; z.innerHTML = suiteFil(); $('#ici').innerHTML = ici(); traduire(z); z.scrollTop = bas ? 1e9 : y }
@@ -297,10 +309,10 @@ async function image(t) {
 let presents = null
 const compteurs = () => !presents ? '' : tuiles([[presents.ligne, 'membre', 'en ligne maintenant'], [presents.comptes, 'compte', `${nb(presents.jour)} actifs en 24 h`]])
 const reglageIa = () => `<h3 class="t">Bulle, l'IA</h3><section class="dossier"><p>${!regIa.cle ? 'Il manque la clé Groq.' : regIa.active ? 'Bulle est allumée.' : 'La clé est enregistrée. Bulle est éteinte.'}</p>${regIa.essai ? `<p class="copie" translate="no">« J'ai raté mon entretien ce matin, je me sens nul. »<br><b>Bulle :</b> ${esc(regIa.essai)}</p>` : ''}${regIa.cle ? `<div class="chips"><button class="chip" data-a="allumer:${regIa.active ? 0 : 1}">${regIa.active ? 'Éteindre' : 'Allumer'} Bulle</button></div>` : ''}<form data-f="cleIa"><label for="cle-ia">${regIa.cle ? 'Changer la clé' : 'Clé Groq'}</label><input id="cle-ia" type="password" autocomplete="off" autocapitalize="none" required><button class="go">Enregistrer et essayer</button></form><small>La clé reste sur le serveur. Personne ne peut la relire ici.</small></section>`
-const onglets = p => `<nav aria-label="Principal">${[['mur', 'Mur', 'M4 5h16M4 12h16M4 19h10'], ['salon', 'Salon', 'M12 3a9 9 0 1 0 9 9M12 8a4 4 0 1 0 4 4M17 3l4 4M21 3l-4 4'], ['conversations', 'Conversations', 'M4 5h16v11H10l-5 4v-4H4z'], ['profil', 'Profil', 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1-4 4-6 8-6s7 2 8 6']].map(([k, n, d]) => `<button data-a="go:${k}" class="${k === 'conversations' && nouveau ? 'neuf' : ''}" ${p === k ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>${n}</button>`).join('')}</nav>`
+const onglets = p => `<nav aria-label="Principal">${[['mur', 'Mur', 'M4 5h16M4 12h16M4 19h10'], ['salon', 'Salon', 'M12 3a9 9 0 1 0 9 9M12 8a4 4 0 1 0 4 4M17 3l4 4M21 3l-4 4'], ['conversations', 'Conversations', 'M4 5h16v11H10l-5 4v-4H4z'], ['profil', 'Profil', 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1-4 4-6 8-6s7 2 8 6']].map(([k, n, d]) => `<button data-a="go:${k}" class="${k === 'conversations' && nouveau || k === 'mur' && nbAvis ? 'neuf' : ''}" ${p === k ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>${n}</button>`).join('')}</nav>`
 
 const V = {
-  mur: () => `<header class="top"><h1 class="lu">Le mur</h1><button class="chip" data-a="filtre:" aria-pressed="${!filtre}">Pour moi</button><button class="ic" data-a="actualiser" aria-label="Actualiser"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7L20 8.500M20 4v4.500h-4.500"/></svg></button><button class="go" data-a="go:ecrire">Écrire</button></header><div class="chips file">${[['tout', 'Tout'], ['21h', '21 h'], ...rangs().map(k => [k, SUJETS[k]])].map(([k, v]) => `<button class="chip" data-a="filtre:${k}" aria-pressed="${filtre === k}">${v}</button>`).join('')}</div><div class="scr">${err}${!liste ? '<p class="pad">Chargement…</p>' : hautMur() + (liste.map(t => carte(t)).join('') || (filtre === '21h' ? '<p class="pad">Aucune confession pour le moment.</p>' : `<div class="pad"><h2>Rien ici pour le moment</h2><p>Écris la première pensée, ou regarde tous les sujets.</p></div>`))}${liste && suite ? '<div class="pad"><button class="alt" data-a="plus">Voir plus</button></div>' : ''}</div>`,
+  mur: () => `<header class="top"><h1 class="lu">Le mur</h1><button class="chip" data-a="filtre:" aria-pressed="${!filtre}">Pour moi</button>${cloche()}<button class="ic" data-a="actualiser" aria-label="Actualiser"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7L20 8.500M20 4v4.500h-4.500"/></svg></button><button class="go" data-a="go:ecrire">Écrire</button></header><div class="chips file">${[['tout', 'Tout'], ['21h', '21 h'], ...rangs().map(k => [k, SUJETS[k]])].map(([k, v]) => `<button class="chip" data-a="filtre:${k}" aria-pressed="${filtre === k}">${v}</button>`).join('')}</div><div class="scr">${err}${!liste ? '<p class="pad">Chargement…</p>' : hautMur() + (liste.map(t => carte(t)).join('') || (filtre === '21h' ? '<p class="pad">Aucune confession pour le moment.</p>' : `<div class="pad"><h2>Rien ici pour le moment</h2><p>Écris la première pensée, ou regarde tous les sujets.</p></div>`))}${liste && suite ? '<div class="pad"><button class="alt" data-a="plus">Voir plus</button></div>' : ''}</div>`,
   conditions: () => affiche(bulle(72), `<div class="feuille"><h1>Nos conditions</h1><p>Anonymous a maintenant des conditions d'utilisation et une politique de confidentialité. Lis-les, puis accepte les conditions pour continuer.</p>${LIENS}${err}<button class="go" data-a="accepter">J'ai 18 ans ou plus et j'accepte</button><button class="alt" data-a="sortir">Se déconnecter</button><button class="txt bad" data-a="verif:suppression">Supprimer mon compte</button></div>`),
   panne: () => `<div class="salon">${vedette(bulle(150, 1))}<h1>Pas de connexion</h1><p>${esc(panne)}</p><button class="go" data-a="reessayer">Réessayer</button></div>`,
   suspendu: () => `<div class="salon">${vedette(bulle(150, 1))}<h1>Compte suspendu</h1><p>La modération a suspendu ce compte après un ou plusieurs signalements. Tu ne peux plus lire ni écrire.</p><button class="go" data-a="sortir">Se déconnecter</button><button class="txt" data-a="verif:suppression">Supprimer mon compte</button>${LIENS}</div>`,
@@ -311,7 +323,7 @@ const V = {
   conversations: () => {
     const rang = c => `<button class="rang" data-a="go:conv-${c.id}">${motif(c.surnom, 46)}<span><b>${esc(c.surnom)}</b><small>${c.nouveau ? '<strong>Nouveau message</strong>' : c.apercu ? `<span translate="no">${esc(c.apercu)}</span>` : 'Aucun message'}</small></span>${c.fin ? `<small data-fin="${esc(c.fin)}">${duree(reste(c))}</small>` : ''}</button>`
     const a = (convs || []).filter(c => c.etape < 3), b = (convs || []).filter(c => c.etape === 3)
-    return `<header class="top"><h1>Conversations</h1></header><div class="scr">${err}${!convs ? '<p class="pad">Chargement…</p>' : `${convs.length ? '' : `<div class="banniere"><h2>Personne au bout du fil</h2><p>Va au salon pour rencontrer quelqu'un au hasard.</p><button class="go" data-a="go:salon">Aller au salon</button></div>`}<h3 class="t">En cours</h3>${a.map(rang).join('') || '<p class="t"><small>Aucune pour le moment.</small></p>'}<h3 class="t">Permanentes</h3>${b.map(rang).join('') || '<p class="t"><small>Elles apparaissent quand vous choisissez tous les deux de continuer jusqu\'au bout.</small></p>'}${finies.length ? `<h3 class="t">Terminées depuis moins de 24 heures</h3>${finies.map(f => `<div class="rang"><span><b>Conversation disparue</b><small>${quand(f.finie_le)}</small></span><button class="txt bad" data-a="motifs:${f.id}">Signaler</button></div>`).join('')}` : ''}`}</div>`
+    return `<header class="top"><h1>Conversations</h1>${cloche()}</header><div class="scr">${err}${!convs ? '<p class="pad">Chargement…</p>' : `${convs.length ? '' : `<div class="banniere"><h2>Personne au bout du fil</h2><p>Va au salon pour rencontrer quelqu'un au hasard.</p><button class="go" data-a="go:salon">Aller au salon</button></div>`}<h3 class="t">En cours</h3>${a.map(rang).join('') || '<p class="t"><small>Aucune pour le moment.</small></p>'}<h3 class="t">Permanentes</h3>${b.map(rang).join('') || '<p class="t"><small>Elles apparaissent quand vous choisissez tous les deux de continuer jusqu\'au bout.</small></p>'}${finies.length ? `<h3 class="t">Terminées depuis moins de 24 heures</h3>${finies.map(f => `<div class="rang"><span><b>Conversation disparue</b><small>${quand(f.finie_le)}</small></span><button class="txt bad" data-a="motifs:${f.id}">Signaler</button></div>`).join('')}` : ''}`}</div>`
   },
   conv: () => conv === null ? `${retour('Conversation', 'conversations')}${err}<p class="pad">Chargement…</p>`
     : !conv ? `<div class="salon">${vedette(bulle(150, 1))}<h1>Conversation terminée</h1><p>Elle a disparu pour vous deux, et vous ne serez plus associés. Tu peux encore la signaler pendant 24 heures.</p><button class="go" data-a="go:salon">Rencontrer quelqu'un d'autre</button><button class="txt" data-a="motifs:${esc(convId())}">Signaler</button><button class="txt" data-a="bloquer:${esc(convId())}">Bloquer cette personne</button><button class="txt" data-a="go:mur">Retour au mur</button></div>`
@@ -335,13 +347,14 @@ ${c.top.length ? `<h3>Ce qui a fait le plus réagir</h3><div>${c.top.map(t => `<
 <h3>Ce que tu fais</h3>${tuiles([[f.pensees, 'pensée'], [f.sondages, 'sondage'], [f.commentaires, 'commentaire'], [f.votes, 'vote'], [f.echos, '« Moi aussi »'], [f.confessions, 'confession', 'en ligne'], [f.salons, 'message', 'en salon, 7 jours'], [f.rencontres, 'rencontre', 'au hasard']])}
 <small>Un texte effacé ne compte plus. Les réponses de Bulle ne comptent pas.</small>`}</div>` },
   profil: () => { const n = moi.sujets.length
-    return `<header class="top"><h1>Profil</h1></header><div class="scr pad profil"><div class="carte ${sombre(moi.surnom)}">${motif(moi.surnom, 104)}<h2>${esc(moi.surnom).replace('_', '_<wbr>')}</h2><p>C'est ton identité ici. Seules tes confessions de 21 h ont un autre surnom.</p></div>${err}
+    return `<header class="top"><h1>Profil</h1>${cloche()}</header><div class="scr pad profil"><div class="carte ${sombre(moi.surnom)}">${motif(moi.surnom, 104)}<h2>${esc(moi.surnom).replace('_', '_<wbr>')}</h2><p>C'est ton identité ici. Seules tes confessions de 21 h ont un autre surnom.</p></div>${err}
 ${groupe('Mon activité', ligne('go:insights', 'M5 20v-7M12 20V5M19 20v-10', 'Mes insights', 'Tes réactions en chiffres'), ligne('go:messujets', 'M9 4L7 20M17 4l-2 16M4 9h16M4 15h16', 'Mes sujets', `${n} sujet${n > 1 ? 's' : ''} suivi${n > 1 ? 's' : ''}`))}
 ${groupe('Réglages', ligne('avis', 'M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4', 'Notifications', 'Quand on te répond', !!avis), moi.ia && ligne('bulle', 'M4 5h16v11H10l-5 4v-4H4zM9 10.500h.01M15 10.500h.01', 'Réponses de Bulle', 'L\'IA répond à tes pensées', avecBulle()), ligne('langue', 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18', 'Langue', langue === 'en' ? 'English' : 'Français'), moi.traduction && ligne('traduction', 'M3 6h11M8 4v2M11.500 6c-1 4-4 7-8 8.500M5.500 9c1 2.500 3.500 4.500 6 5.500M12 20l4.500-10L21 20M13.700 16.500h5.600', 'Traduction de mes textes', 'Les autres les lisent dans leur langue', !!moi.traduire), !installee() && ligne('installer', 'M12 4v11M8 11l4 4 4-4M5 20h14', 'Installer l\'application'))}
 ${groupe('Sécurité', ligne('verif:nouveau_code', 'M12 8a4 4 0 1 0-8 0 4 4 0 0 0 8 0zM11 11l9 9M17 17l2-2', 'Nouveau code de secours'), ligne('go:bloques', 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM5.700 5.700l12.600 12.600', 'Personnes bloquées'), moi.role === 'moderateur' && ligne('go:moderation', 'M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z', 'Modération'))}
 ${groupe('À propos', ...[['conditions', 'M6 3h9l4 4v14H6zM9 12h7M9 16h7', 'Conditions d\'utilisation'], ['confidentialite', 'M6 11h12v10H6zM8 11V8a4 4 0 0 1 8 0v3', 'Confidentialité'], ['protection-mineurs', 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM5 21c0-4 3-7 7-7s7 3 7 7', 'Protection des mineurs']].map(([p, d, t]) => `<a class="ran" href="${p}.html" target="_blank">${dessin(d)}<span>${t}</span>${SUITE}</a>`))}
 ${groupe('Compte', ligne('sortir', 'M10 4H5v16h5M14 8l4 4-4 4M18 12H9', 'Se déconnecter', '', null), ligne('verif:suppression', 'M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13', 'Supprimer mon compte', '', null, ' bad'))}
 <small class="liens">Anonymous, version ${VERSION.slice(8, 14)}${prete ? ', mise à jour en attente' : ''}</small></div>` },
+  notifications: () => `${retour('Notifications', 'mur')}<div class="scr">${err}${!avisRecus ? '<p class="pad">Chargement…</p>' : `${avis ? '' : `<button class="rang" data-a="activerAvis">${LUNE.replace(/<path.*?>/, '<path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>')}<span><b>Activer les notifications</b><small>Même quand l'application est fermée</small></span></button>`}${avisRecus.map(a => `<button class="rang recu${a.nouveau ? ' frais' : ''}" data-a="go:pensee-${a.pensee}/${a.id}">${motif(a.surnom, 46)}<span><b>${esc(a.surnom)} a répondu à ${CIBLES[a.quoi]}</b><small class="cite" translate="no">${esc(debut(a.cite))}</small><span translate="no">${esc(a.texte)}</span><small>${quand(a.cree_le)}</small></span></button>`).join('') || '<div class="pad"><h2>Rien pour le moment</h2><p>Les réponses à tes pensées et à tes commentaires arriveront ici.</p></div>'}`}</div>`,
   messujets: () => `${retour('Mes sujets', 'profil')}<div class="scr pad"><p>Choisis ce que tu veux voir dans « Pour moi ».</p>${err}${puces(rangs())}<button class="go colle" data-a="sujets" ${aEnregistrer() ? '' : 'disabled'}>Enregistrer</button></div>`,
 }
 const PUBLIC = ['accueil', 'inscription', 'connexion', 'recuperation']
@@ -354,7 +367,7 @@ function page() { // la page demandée, corrigée selon l'état du compte
   if (moi.a_accepter) return 'conditions'
   if (!moi.sujets.length) return 'sujets'
   const n = p.split('-')[0]
-  return ['ecrire', 'pensee', 'salon', 'conversations', 'conv', 'profil', 'bloques', 'insights', 'messujets'].includes(n) || n === 'moderation' && moi.role === 'moderateur' ? n : 'mur'
+  return ['ecrire', 'pensee', 'salon', 'conversations', 'conv', 'profil', 'bloques', 'insights', 'messujets', 'notifications'].includes(n) || n === 'moderation' && moi.role === 'moderateur' ? n : 'mur'
 }
 function dessiner() { if (window.reprise) return; const p = page(); $('#view').innerHTML = V[p]() + (['mur', 'salon', 'conversations', 'profil'].includes(p) ? onglets(p) : ''); $('#view').classList.toggle('barre', !!$('#view nav')); if (p === 'conv') messages(); traduire($('#view')) }
 // Redessine sans faire bouger la page.
@@ -368,7 +381,10 @@ async function ouvrir() {
     dessiner(); await majConv()
   } else if (p === 'conversations') {
     if (!convs) dessiner()
-    await voirNouveaux(); finies = await rpc('conversations_finies'); if (page() === p) dessiner()
+    poserConvs(await rpc('mes_conversations')); finies = await rpc('conversations_finies'); if (page() === p) dessiner()
+  } else if (p === 'notifications') {
+    if ($('#toast button')) $('#toast').hidden = true
+    dessiner(); const l = await rpc('mes_avis'); avisRecus = l; if (page() === p) { dessiner(); sonner(0); await rpc('avis_lus') }
   } else if (p === 'insights') {
     dessiner(); chiffres = await rpc('mes_chiffres'); if (page() === p) dessiner()
   } else if (p === 'bloques') {
@@ -468,6 +484,7 @@ const A = {
     const oui = v ? v === 'oui' : !moi.traduire; await rpc('autoriser_traduction', { p_oui: oui }); moi.traduire = oui; if (v) A.fermer(); else redessiner()
     toast(oui ? 'Tes textes peuvent être traduits.' : 'Tes textes ne seront pas traduits.')
   },
+  revoir(id) { montrer(id) }, // toucher la citation ramène au commentaire cité
   deplier(id) { if (ouverts.includes(id)) ouverts = ouverts.filter(x => x !== id); else ouverts.push(id); majFil() },
   modifier(id) { const r = fil.reponses.find(x => x.id === id); feuille(`<form data-f="modifier" data-id="${id}"><h2>Modifier ton commentaire</h2><textarea id="m-texte" rows="4" maxlength="280" aria-label="Ton commentaire" required>${esc(r.texte)}</textarea><small>Les autres verront « modifié » à côté.</small>${err}<button class="go">Enregistrer</button><button type="button" class="txt" data-a="fermer">Annuler</button></form>`); $('#m-texte').focus() },
   confier() { mode = 'confession'; aller('ecrire') },
@@ -595,7 +612,7 @@ async function relire(force) {
   const p = page(), delai = p === 'conv' ? (Date.now() - bouge < 6e4 ? 3e3 : 6e3) : p === 'conversations' ? 15e3 : p === 'pensee' && fil?.genre === 'salon' ? 5e3 : 3e4
   if (force !== true && Date.now() - reluLe < delai) return
   reluLe = Date.now()
-  try { if (p === 'conv' && conv) await majConv(); else if (p === 'pensee' && fil && (fil.genre === 'salon' || force === true)) { const id = fil.id, d = await rpc('lire_pensee', { p_id: id }); if (d && fil?.id === id && JSON.stringify(d) !== JSON.stringify(fil)) { fil = d; majFil() } } else if (p === 'mur' && force === true && murY < 5 && !filtre && Date.now() - murLe > 6e4) { await chargerMur(); if (page() === p && murY < 5) dessiner() } else if (p === 'conversations') { await ouvrir() } else if (p === 'moderation') { presents = await rpc('compteurs'); if (page() === p) $('#compteurs').innerHTML = compteurs() } else if (!cherche) await voirNouveaux() } catch {}
+  try { if (p === 'conv' && conv) await majConv(); else if (p === 'pensee' && fil && (fil.genre === 'salon' || force === true)) { const id = fil.id, d = await rpc('lire_pensee', { p_id: id }); if (d && fil?.id === id && JSON.stringify(d) !== JSON.stringify(fil)) { fil = d; majFil() } } else if (p === 'mur' && force === true && murY < 5 && !filtre && Date.now() - murLe > 6e4) { await chargerMur(); if (page() === p && murY < 5) dessiner() } else if (p === 'conversations') { await ouvrir() } else if (p === 'moderation') { presents = await rpc('compteurs'); if (page() === p) $('#compteurs').innerHTML = compteurs() } else if (!cherche) await voirNouveaux(); if (force === true && (p === 'pensee' || p === 'mur')) await voirNouveaux() } catch {}
 }
 setInterval(async () => {
   if (!attend || document.hidden || page() !== 'pensee' || fil?.id !== attend.id) return
@@ -623,7 +640,7 @@ async function verifier() {
     if (SW) { const g = await SW.getRegistration(); if (g) await g.update(); demander() }
   } catch {} // hors connexion : on réessaiera
 }
-const calme = () => !document.hidden && Date.now() - touche > 1500 && ['accueil', 'mur', 'salon', 'conversations', 'profil'].includes(page()) && !cherche && !tous && !window.reprise
+const calme = () => !document.hidden && Date.now() - touche > 1500 && ['accueil', 'mur', 'salon', 'conversations', 'profil', 'notifications'].includes(page()) && !cherche && !tous && !window.reprise
   && !$('#dlg').open && $('#toast').hidden && !$('#view form') && String(choix) === String(moi?.sujets || []) && (page() !== 'mur' || liste)
 async function relancer() {
   // La nouvelle version est rangée sur le téléphone, ou l'attente a assez duré : le réseau fera le reste.
