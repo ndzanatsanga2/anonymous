@@ -16,11 +16,12 @@
     }
   } catch (e) {}
   window.addEventListener('error', function (e) { if (e.message && !detail) detail = e.message + ' (' + String(e.filename).split('/').pop() + ':' + e.lineno + ')' })
+  var en = false; try { en = localStorage.langue === 'en' } catch (e) {}
   setTimeout(function () {
     if (window.reprise && vue) vue.innerHTML = debut // l'application n'a pas pris le relais
     var z = document.getElementById('ouverture'); if (!z) return
-    z.querySelector('p').textContent = 'L\'application ne s\'ouvre pas. ' + (detail ? 'Détail à nous envoyer : ' + detail : 'Vérifie ton réseau, puis réessaie.')
-    var b = document.createElement('button'); b.className = 'go'; b.textContent = 'Réessayer'
+    z.querySelector('p').textContent = (en ? 'The app won\'t open. ' : 'L\'application ne s\'ouvre pas. ') + (detail ? (en ? 'Detail to send us: ' : 'Détail à nous envoyer : ') + detail : en ? 'Check your network, then try again.' : 'Vérifie ton réseau, puis réessaie.')
+    var b = document.createElement('button'); b.className = 'go'; b.textContent = en ? 'Try again' : 'Réessayer'
     b.onclick = function () {
       var r = function () { location.reload() }
       if (!window.caches) return r()

@@ -1,5 +1,5 @@
 // Réseau d'abord ; la copie locale sert hors connexion ou si le réseau est trop lent. Aucune donnée de compte n'est gardée ici.
-const C = 'version-locale', F = ['./', 'style.css', 'app.js', 'secours.js', 'manifest.json', 'figtree.woff2', 'archivo.woff2', 'icone-192.png']
+const C = 'version-locale', F = ['./', 'style.css', 'app.js', 'en.js', 'secours.js', 'manifest.json', 'figtree.woff2', 'archivo.woff2', 'icone-192.png']
 // La nouvelle version est rangée en entier avant de servir.
 addEventListener('install', e => e.waitUntil((async () => {
   const c = await caches.open(C); await c.addAll(F.map(f => new Request(f, { cache: 'no-cache' })))
@@ -24,15 +24,17 @@ addEventListener('fetch', e => {
 addEventListener('message', e => { if (e.data === 'version') e.source.postMessage({ version: C }); if (e.data === 'relance') relanceLe = Date.now() })
 // Notifications : un commentaire s'affiche avec son auteur. Messages privés et confessions : ni surnom ni texte, l'écran verrouillé peut être vu.
 const AVIS = { ecrire: ['Nouveau message', 'Quelqu\'un t\'a écrit.', 'conv-'], repondre: ['Nouvelle réponse', 'Quelqu\'un a répondu à ta pensée.', 'pensee-'], moi_aussi: ['Moi aussi', 'Quelqu\'un se reconnaît dans ta pensée.', 'pensee-'], repondre_a: ['Nouvelle réponse', 'Quelqu\'un a répondu à ton commentaire.', 'pensee-'], signaler: ['Modération', 'Un signalement attend une décision.', 'moderation'] }
+const AVIS_EN = { ecrire: ['New message', 'Someone wrote to you.'], repondre: ['New reply', 'Someone replied to your thought.'], moi_aussi: ['Me too', 'Someone feels the same as you.'], repondre_a: ['New reply', 'Someone replied to your comment.'], signaler: ['Moderation', 'A report is waiting for a decision.'] }
 addEventListener('push', e => {
   let d = {}; try { d = e.data.json() } catch {}
   const U = /^[0-9a-f-]{36}$/, [t, b, page] = AVIS[d.f] ?? ['Anonymous', 'Il y a du nouveau.', 'mur'], but = page + (U.test(d.id) ? d.id + (U.test(d.r) ? '/' + d.r : '') : '')
-  const [titre, body] = d.texte ? [`${d.nom} a répondu à ${d.f === 'repondre_a' ? 'ton commentaire' : 'ta pensée'}`, d.texte] : [t, b]
-  e.waitUntil(clients.matchAll({ type: 'window' }).then(l => {
+  const aMoi = d.f === 'repondre_a', enAnglais = caches.open('aller').then(c => c.match('langue')).then(r => r && r.text()).then(l => l === 'en', () => false)
+  e.waitUntil(Promise.all([clients.matchAll({ type: 'window' }), enAnglais]).then(([l, en]) => {
+    const [titre, body] = d.texte ? [en ? `${d.nom} replied to your ${aMoi ? 'comment' : 'thought'}` : `${d.nom} a répondu à ${aMoi ? 'ton commentaire' : 'ta pensée'}`, d.texte] : en ? AVIS_EN[d.f] ?? ['Anonymous', 'There\'s something new.'] : [t, b]
     // Application à l'écran : elle s'actualise. L'iPhone, lui, exige une notification à chaque envoi.
     const vues = l.filter(c => c.visibilityState === 'visible'); vues.forEach(c => c.postMessage('nouveau'))
     if (vues.length && !/iPhone|iPad|Macintosh/.test(navigator.userAgent)) return
-    return registration.showNotification(titre, { body, tag: but, icon: 'icone-192.png', badge: 'badge.png', lang: 'fr', data: but })
+    return registration.showNotification(titre, { body, tag: but, icon: 'icone-192.png', badge: 'badge.png', lang: en ? 'en' : 'fr', data: but })
   }))
 })
 // Ouvre l'endroit exact. L'iPhone ignore parfois l'adresse demandée : elle est aussi rangée ici, et l'application la lit à son réveil.
