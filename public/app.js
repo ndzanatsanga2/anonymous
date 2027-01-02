@@ -20,7 +20,8 @@ const ETAPES = [['5 minutes', 3e5, 6e4], ['1 heure', 36e5, 6e5], ['24 heures', 8
 
 // Installation sur l'écran d'accueil. Android et ordinateur : le navigateur la propose ; iPhone : à la main.
 let invite = null
-const IPHONE = /iPhone|iPad|iPod/.test(navigator.userAgent)
+const IPHONE = /iPhone|iPad|iPod/.test(navigator.userAgent), IOS = /iP(?:hone|ad|od).*? OS (\d+)_(\d+)/.exec(navigator.userAgent)
+const iosAncien = IOS && +IOS[1] + IOS[2] / 100 < 16.04 // pas de notifications avant iOS 16.4
 const installee = () => navigator.standalone || matchMedia('(display-mode: standalone)').matches
 const boutonInstaller = () => installee() ? '' : '<button class="alt" data-a="installer">Installer l\'application</button>'
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); invite = e })
@@ -38,6 +39,18 @@ async function relierAvis() { // à chaque ouverture : rattache l'appareil à la
 }
 async function couperAvis() { const a = avis; avis = null; await a?.unsubscribe().catch(() => {}) }
 const boutonAvis = () => `<button class="alt" data-a="avis">${avis ? 'Désactiver' : 'Activer'} les notifications</button>`
+
+// Après un commentaire, propose les notifications. Une fois par semaine au plus, et plus jamais si la personne les a désactivées.
+function inviter() {
+  const aInstaller = IPHONE && !iosAncien && !installee()
+  let vu; try { vu = localStorage.invite } catch { return }
+  if (avis || vu && !(Date.now() - vu > 6048e5) || !aInstaller && (!avisPossible() || Notification.permission === 'denied')) return
+  setTimeout(() => {
+    if (avis || page() !== 'pensee' || $('#dlg').open || $('#d-reponse')?.value) return
+    localStorage.invite = Date.now()
+    feuille(`<div class="in"><h2>Savoir quand on te répond ?</h2><p>${aInstaller ? 'Mets d\'abord Anonymous sur ton écran d\'accueil : sur iPhone, les notifications ne marchent que comme ça. Ensuite, active-les dans ton profil.' : 'Active les notifications. En les touchant, tu arrives directement sur le commentaire.'}</p><button class="go" data-a="${aInstaller ? 'installer">Comment l\'installer' : 'activerAvis">Activer les notifications'}</button><button class="txt" data-a="fermer">Plus tard</button></div>`)
+  }, 1500)
+}
 
 // Toutes les demandes passent par le serveur ; la session est dans un cookie que ce code ne peut pas lire.
 async function rpc(f, a = {}) {
@@ -392,13 +405,13 @@ const A = {
     const s = a === 'suppression'
     feuille(`<form data-f="${a}"><h2>${s ? 'Supprimer ton compte ?' : 'Nouveau code de secours'}</h2><p>${s ? 'Ton surnom et tout ce que tu as écrit seront effacés, sauf les copies jointes à un signalement. Tes conversations s\'arrêtent et disparaissent sous 48 heures. C\'est définitif.' : 'L\'ancien code ne fonctionnera plus.'}</p>${mdp('Ton mot de passe', 'current-password')}${err}<button class="go">${s ? 'Supprimer définitivement' : 'Créer le code'}</button><button type="button" class="txt" data-a="fermer">Annuler</button></form>`)
   },
+  activerAvis() { A.fermer(); return A.avis() },
   // Chaque blocage s'explique dans une fenêtre : en haut du profil, le message passait inaperçu.
   async avis() { try { await A.avis2() } catch (x) { feuille(`<div class="in"><h2>Notifications</h2><p>${esc(x.message)}</p><button class="go" data-a="fermer">J'ai compris</button></div>`) } },
   async avis2() {
-    if (avis) { const adresse = avis.endpoint; await couperAvis(); await rpc('desabonner', { adresse }); dessiner(); return toast('Notifications désactivées.') }
+    if (avis) { const adresse = avis.endpoint; await couperAvis(); await rpc('desabonner', { adresse }); localStorage.invite = 'non'; dessiner(); return toast('Notifications désactivées.') }
     if (!avisPossible()) {
-      const ios = /iP(?:hone|ad|od).*? OS (\d+)_(\d+)/.exec(navigator.userAgent)
-      if (ios && +ios[1] + ios[2] / 100 < 16.04) throw Error(`Ton iPhone est en iOS ${ios[1]}.${ios[2]}. Apple permet ces notifications à partir d'iOS 16.4. Regarde dans Réglages, Général, Mise à jour logicielle. Si rien n'est proposé, ce modèle ne peut pas les recevoir.`)
+      if (iosAncien) throw Error(`Ton iPhone est en iOS ${IOS[1]}.${IOS[2]}. Apple permet ces notifications à partir d'iOS 16.4. Regarde dans Réglages, Général, Mise à jour logicielle. Si rien n'est proposé, ce modèle ne peut pas les recevoir.`)
       if (IPHONE && !installee()) return feuille('<div class="in"><h2>Installe d\'abord l\'application</h2><p>Sur iPhone, les notifications marchent seulement quand Anonymous est sur l\'écran d\'accueil. Installe-la, ouvre-la depuis son icône, puis reviens ici.</p><button class="go" data-a="installer">Comment l\'installer</button><button class="txt" data-a="fermer">Plus tard</button></div>')
       throw Error('Ce navigateur ne permet pas les notifications.')
     }
@@ -408,7 +421,7 @@ const A = {
     const lent = new Promise((_, non) => setTimeout(() => non(Error('Le téléphone ne répond pas. Ferme l\'application complètement, rouvre-la, puis réessaie.')), 15e3))
     avis = await Promise.race([navigator.serviceWorker.ready.then(s => s.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: cle })).catch(x => { throw Error(`Le téléphone a refusé l'activation (${x.name}). Vérifie ta connexion, puis réessaie.`) }), lent])
     try { await envoyerAvis() } catch (x) { await couperAvis(); throw x }
-    dessiner(); toast('Notifications activées.')
+    redessiner(); toast('Notifications activées.')
   },
   async installer() {
     if (invite) { const e = invite; invite = null; await e.prompt(); return }
@@ -445,6 +458,7 @@ const F = {
     const id = await rpc('repondre', { p_pensee: fil.id, p_texte: $('#d-reponse').value, ...(cible && { p_a: cible }) }); cible = ''; const n = deBulle()
     if (moi.ia && fil.a_moi && n && n < 4 && fil.reponses.every(r => r.ia || r.a_moi)) { attendre(fil.id); attend.n = n }
     brouillon.reponse = $('#d-reponse').value = ''; if (jour?.question?.id === fil.id) jour.question.verrou = false; await ouvrir(); montrer(id) // où qu'elle soit rangée
+    if (fil && fil.genre !== 'salon') inviter()
   },
   async modifier(f) {
     const id = f.dataset.id, v = $('#m-texte').value, t = await rpc('modifier', { p_id: id, p_texte: v }); A.fermer(); await ouvrir(); montrer(id)
