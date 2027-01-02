@@ -62,7 +62,6 @@ async function relierAvis() { // à chaque ouverture : rattache l'appareil à la
   if (page() === 'profil') dessiner()
 }
 async function couperAvis() { const a = avis; avis = null; await a?.unsubscribe().catch(() => {}) }
-const boutonAvis = () => `<button class="alt" data-a="avis">${avis ? 'Désactiver' : 'Activer'} les notifications</button>`
 
 // Après un commentaire, propose les notifications. Une fois par semaine au plus, et plus jamais si la personne les a désactivées.
 function inviter() {
@@ -187,6 +186,10 @@ const fleche = (vers, c = '') => `<button class="ic${c}" data-a="go:${vers}" ari
 const POINTS = '<svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg>'
 const vedette = x => `<div class="vedette">${x}</div>`
 const affiche = (tete, corps, vers) => `<div class="affiche"><div class="tete">${tete}</div>${vers === undefined ? '' : `${fleche(vers, ' rond')}`}${corps}</div>`
+// Profil : des blocs de lignes. « actif » : un interrupteur (vrai ou faux), une flèche (absent), ou rien (null).
+const SUITE = '<svg class="suite" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>'
+const ligne = (a, d, t, sous, actif, c = '') => `<button class="ran${c}" data-a="${a}"${typeof actif === 'boolean' ? ` role="switch" aria-checked="${actif}"` : ''}>${dessin(d)}<span>${t}${sous ? `<small>${sous}</small>` : ''}</span>${typeof actif === 'boolean' ? '<i class="inter"></i>' : actif === null ? '' : SUITE}</button>`
+const groupe = (t, ...l) => `<section><h3>${t}</h3><div class="bloc">${l.filter(Boolean).join('')}</div></section>`
 // Les chiffres d'un membre, visibles par lui seul.
 const nb = n => n.toLocaleString('fr-FR'), pluriel = (n, m) => m + (n > 1 && !m.endsWith('»') ? 's' : '')
 const tuiles = l => `<div class="tuiles">${l.map(([n, m, ou]) => `<div><strong>${nb(n)}</strong><span>${pluriel(n, m)}</span>${ou ? `<small>${ou}</small>` : ''}</div>`).join('')}</div>`
@@ -296,7 +299,15 @@ ${c.jours.some(x => x.n) ? `<h3>Commentaires et réponses reçus, 7 derniers jou
 ${c.top.length ? `<h3>Ce qui a fait le plus réagir</h3><div>${c.top.map(t => `<button class="rang large" data-a="go:pensee-${t.id}"><span><b>${esc(t.texte)}</b><small>${[[t.commentaires, 'commentaire'], [t.votes, 'vote'], [t.echos, '« Moi aussi »']].filter(x => x[0]).map(([n, m]) => `${nb(n)} ${pluriel(n, m)}`).join(', ')}</small></span></button>`).join('')}</div>` : '<p>Publie une pensée ou un sondage : tu verras ici ce qui fait le plus réagir.</p>'}
 <h3>Ce que tu fais</h3>${tuiles([[f.pensees, 'pensée'], [f.sondages, 'sondage'], [f.commentaires, 'commentaire'], [f.votes, 'vote'], [f.echos, '« Moi aussi »'], [f.confessions, 'confession', 'en ligne'], [f.salons, 'message', 'en salon, 7 jours'], [f.rencontres, 'rencontre', 'au hasard']])}
 <small>Un texte effacé ne compte plus. Les réponses de Bulle ne comptent pas.</small>`}</div>` },
-  profil: () => `<header class="top"><h1>Profil</h1></header><div class="scr pad"><div class="moi">${motif(moi.surnom, 84)}<div><small>Ton surnom</small><h2>${esc(moi.surnom)}</h2><small>C'est ton identité ici : les autres voient ce surnom et ce personnage. Seules tes confessions de 21 h ont un autre surnom.</small></div></div><button class="go" data-a="go:insights">Mes insights</button><h3>Mes sujets</h3>${puces(rangs().filter(k => tous || moi.sujets.includes(k) || choix.includes(k)))}${tous || moi.sujets.length === Object.keys(SUJETS).length ? '' : '<button class="alt" data-a="tous">Ajouter d\'autres sujets</button>'}${err}<button class="go${tous ? ' colle' : ''}" data-a="sujets" ${aEnregistrer() ? '' : 'disabled'}>Enregistrer mes sujets</button><h3>Compte</h3><button class="alt" data-a="verif:nouveau_code">Créer un nouveau code de secours</button><button class="alt" data-a="go:bloques">Personnes bloquées</button>${moi.role === 'moderateur' ? '<button class="alt" data-a="go:moderation">Modération</button>' : ''}${boutonAvis()}${moi.ia ? `<button class="alt" data-a="bulle">${avecBulle() ? 'Désactiver' : 'Activer'} les réponses de Bulle, l'IA</button>` : ''}${boutonInstaller()}<button class="alt" data-a="sortir">Se déconnecter</button><button class="txt bad" data-a="verif:suppression">Supprimer mon compte</button>${LIENS}<small class="liens">Version ${VERSION.slice(8, 14)}${prete ? ', mise à jour en attente' : ''}</small></div>`,
+  profil: () => { const n = moi.sujets.length
+    return `<header class="top"><h1>Profil</h1></header><div class="scr pad profil"><div class="carte ${sombre(moi.surnom)}">${motif(moi.surnom, 104)}<h2>${esc(moi.surnom).replace('_', '_<wbr>')}</h2><p>C'est ton identité ici. Seules tes confessions de 21 h ont un autre surnom.</p></div>${err}
+${groupe('Mon activité', ligne('go:insights', 'M5 20v-7M12 20V5M19 20v-10', 'Mes insights', 'Tes réactions en chiffres'), ligne('go:messujets', 'M9 4L7 20M17 4l-2 16M4 9h16M4 15h16', 'Mes sujets', `${n} sujet${n > 1 ? 's' : ''} suivi${n > 1 ? 's' : ''}`))}
+${groupe('Réglages', ligne('avis', 'M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4', 'Notifications', 'Quand on te répond', !!avis), moi.ia && ligne('bulle', 'M4 5h16v11H10l-5 4v-4H4zM9 10.500h.01M15 10.500h.01', 'Réponses de Bulle', 'L\'IA répond à tes pensées', avecBulle()), !installee() && ligne('installer', 'M12 4v11M8 11l4 4 4-4M5 20h14', 'Installer l\'application'))}
+${groupe('Sécurité', ligne('verif:nouveau_code', 'M12 8a4 4 0 1 0-8 0 4 4 0 0 0 8 0zM11 11l9 9M17 17l2-2', 'Nouveau code de secours'), ligne('go:bloques', 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM5.700 5.700l12.600 12.600', 'Personnes bloquées'), moi.role === 'moderateur' && ligne('go:moderation', 'M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z', 'Modération'))}
+${groupe('À propos', ...[['conditions', 'M6 3h9l4 4v14H6zM9 12h7M9 16h7', 'Conditions d\'utilisation'], ['confidentialite', 'M6 11h12v10H6zM8 11V8a4 4 0 0 1 8 0v3', 'Confidentialité'], ['protection-mineurs', 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM5 21c0-4 3-7 7-7s7 3 7 7', 'Protection des mineurs']].map(([p, d, t]) => `<a class="ran" href="${p}.html" target="_blank">${dessin(d)}<span>${t}</span>${SUITE}</a>`))}
+${groupe('Compte', ligne('sortir', 'M10 4H5v16h5M14 8l4 4-4 4M18 12H9', 'Se déconnecter', '', null), ligne('verif:suppression', 'M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13', 'Supprimer mon compte', '', null, ' bad'))}
+<small class="liens">Anonymous, version ${VERSION.slice(8, 14)}${prete ? ', mise à jour en attente' : ''}</small></div>` },
+  messujets: () => `${retour('Mes sujets', 'profil')}<div class="scr pad"><p>Choisis ce que tu veux voir dans « Pour moi ».</p>${err}${puces(rangs())}<button class="go colle" data-a="sujets" ${aEnregistrer() ? '' : 'disabled'}>Enregistrer</button></div>`,
 }
 const PUBLIC = ['accueil', 'inscription', 'connexion', 'recuperation']
 function page() { // la page demandée, corrigée selon l'état du compte
@@ -308,7 +319,7 @@ function page() { // la page demandée, corrigée selon l'état du compte
   if (moi.a_accepter) return 'conditions'
   if (!moi.sujets.length) return 'sujets'
   const n = p.split('-')[0]
-  return ['ecrire', 'pensee', 'salon', 'conversations', 'conv', 'profil', 'bloques', 'insights'].includes(n) || n === 'moderation' && moi.role === 'moderateur' ? n : 'mur'
+  return ['ecrire', 'pensee', 'salon', 'conversations', 'conv', 'profil', 'bloques', 'insights', 'messujets'].includes(n) || n === 'moderation' && moi.role === 'moderateur' ? n : 'mur'
 }
 function dessiner() { if (window.reprise) return; const p = page(); $('#view').innerHTML = V[p]() + (['mur', 'salon', 'conversations', 'profil'].includes(p) ? onglets(p) : ''); $('#view').classList.toggle('barre', !!$('#view nav')); if (p === 'conv') messages() }
 // Redessine sans faire bouger la page.
@@ -379,7 +390,7 @@ const A = {
   tous() { tous = true; redessiner() },
   async sujets() {
     await rpc('choisir_sujets', { p_sujets: choix })
-    const debut = !moi.sujets.length; moi.sujets = [...choix]; liste = null; if (debut) return aller(arrivee()); dessiner(); toast('Sujets enregistrés.')
+    const debut = !moi.sujets.length; moi.sujets = [...choix]; liste = null; aller(debut ? arrivee() : 'profil'); if (!debut) toast('Sujets enregistrés.')
   },
   async autre() { // change sur place : le mot de passe déjà tapé reste
     noms.shift(); if (!noms.length) noms = await rpc('proposer_surnoms')
@@ -397,7 +408,7 @@ const A = {
   async bloquer2(id) { await rpc('bloquer', { p_id: id }); A.fermer(); liste = null; toast('Personne bloquée.'); if (['mur', 'pensee'].includes(page())) { fil = null; aller('mur') } else await ouvrir() },
   async debloquer(id) { await rpc('debloquer', { p_id: id }); liste = null; await ouvrir() },
   async traiter(i, d) { const x = dossiers[i]; await rpc('traiter', { p_cible: x.cible, p_surnom: x.surnom, p_decision: d }); liste = null; await ouvrir(); toast('Signalement traité.') },
-  bulle() { const v = avecBulle(); localStorage.bulle = v ? 'non' : 'oui'; dessiner(); toast(v ? 'Bulle ne te répondra plus sur cet appareil.' : 'Bulle répondra à tes pensées.') },
+  bulle() { const v = avecBulle(); localStorage.bulle = v ? 'non' : 'oui'; redessiner(); toast(v ? 'Bulle ne te répondra plus sur cet appareil.' : 'Bulle répondra à tes pensées.') },
   async allumer(v) { regIa = { ...regIa, ...await rpc('regler_ia', { active: v === '1' }) }; moi = await rpc('moi'); dessiner(); toast(regIa.active ? 'Bulle est allumée.' : 'Bulle est éteinte.') },
   async lever(s) { await rpc('lever_suspension', { p_surnom: s }); await ouvrir(); toast('Compte rétabli.') },
   reessayer: () => demarrer(),
@@ -448,7 +459,7 @@ const A = {
   // Chaque blocage s'explique dans une fenêtre : en haut du profil, le message passait inaperçu.
   async avis() { try { await A.avis2() } catch (x) { feuille(`<div class="in"><h2>Notifications</h2><p>${esc(x.message)}</p><button class="go" data-a="fermer">J'ai compris</button></div>`) } },
   async avis2() {
-    if (avis) { const adresse = avis.endpoint; await couperAvis(); await rpc('desabonner', { adresse }); localStorage.invite = 'non'; dessiner(); return toast('Notifications désactivées.') }
+    if (avis) { const adresse = avis.endpoint; await couperAvis(); await rpc('desabonner', { adresse }); localStorage.invite = 'non'; redessiner(); return toast('Notifications désactivées.') }
     if (!avisPossible()) {
       if (iosAncien) throw Error(`Ton iPhone est en iOS ${IOS[1]}.${IOS[2]}. Apple permet ces notifications à partir d'iOS 16.4. Regarde dans Réglages, Général, Mise à jour logicielle. Si rien n'est proposé, ce modèle ne peut pas les recevoir.`)
       if (IPHONE && !installee()) return feuille('<div class="in"><h2>Installe d\'abord l\'application</h2><p>Sur iPhone, les notifications marchent seulement quand Anonymous est sur l\'écran d\'accueil. Installe-la, ouvre-la depuis son icône, puis reviens ici.</p><button class="go" data-a="installer">Comment l\'installer</button><button class="txt" data-a="fermer">Plus tard</button></div>')
@@ -542,7 +553,7 @@ setInterval(async () => {
 setInterval(tic, 500); setInterval(relire, 1e3); document.addEventListener('visibilitychange', () => relire(true))
 setInterval(() => { if (cherche && !document.hidden) lancer(chercher, $('#view')) }, 4e3)
 document.addEventListener('scroll', e => { if (page() === 'mur' && liste && e.target.className === 'scr') murY = e.target.scrollTop }, true)
-addEventListener('hashchange', () => { window.reprise = false; cible = ''; tous = false; if ($('#dlg').open) $('#dlg').close(); route(); proposer() })
+addEventListener('hashchange', () => { window.reprise = false; cible = ''; tous = false; choix = [...(moi?.sujets || [])]; if ($('#dlg').open) $('#dlg').close(); route(); proposer() })
 // Mise à jour sans rien fermer. L'application compare sa version à celle du serveur ; si elle a changé, la nouvelle se
 // télécharge en arrière-plan, puis l'application se relance quand rien n'est en cours, en gardant l'écran et la lecture.
 const VERSION = 'version-locale', SW = navigator.serviceWorker, ESSAI = 6e5
