@@ -273,6 +273,11 @@ confessions|confessions
 message|message
 messages|messages
 rencontre|meeting
+membre|member
+membres|members
+compte|account
+comptes|accounts
+en ligne maintenant|online right now
 rencontres|meetings
 en ligne|online now
 en salon, 7 jours|in lounges, 7 days
@@ -497,6 +502,7 @@ Quelle vérité as-tu apprise trop tard ?|What truth did you learn too late?`.sp
     [/^il y a (\d+) (min|h|j)$/, (t, n, u) => `${n} ${u === 'j' ? 'd' : u} ago`],
     [/^(Pensée|Réponse|Conversation) de (.+), (à l'instant|il y a [^.]+)\.( Signalé par plusieurs personnes\.)?( Déjà averti\.)?$/, (t, o, s, d, p, a) => `${{ Pensée: 'Thought', Réponse: 'Reply', Conversation: 'Chat' }[o]} by ${t(s)}, ${t(d)}.${p ? ' Reported by several people.' : ''}${a ? ' Already warned.' : ''}`],
     [/^(.+), (à l'instant|il y a .+)$/, (t, s, d) => `${t(s)}, ${t(d)}`],
+    [/^(\S+) actifs en 24 h$/, (t, n) => `${n} active in 24 h`],
     [/^Dernier message (.+)$/, (t, d) => 'Last message ' + t(d)],
     [/^(Voir|Masquer) (\d+) réponses?$/, (t, v, n) => `${v === 'Voir' ? 'Show' : 'Hide'} ${n} ${n === '1' ? 'reply' : 'replies'}`],
     [/^(\d+) sujets? suivis?$/, (t, n) => `Following ${n} topic${n === '1' ? '' : 's'}`],

@@ -55,7 +55,7 @@ await rpc('accepter_conditions', {}, B); r = await rpc('moi', {}, B); ok('B acce
 for (const j of [undefined, '__Host-session=faux', '__Host-session=' + idb]) { r = await rpc('moi', {}, j); ok('session absente ou fausse refusée', r.s === 401, r) }
 const TABLES = (await sql("select relname, relrowsecurity from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r'"))
 for (const { relname: t, relrowsecurity: rls } of TABLES) { ok(`table ${t} : lecture et écriture directes refusées`, await direct(`select * from public.${t}`) && await direct(`delete from public.${t}`)); if (t !== 'migrations') ok(`table ${t} : RLS active`, rls) }
-const OUVERTES = 'a_traiter,accepter_conditions,arreter_recherche,aujourdhui,autoriser_traduction,avertissement_lu,bloquer,chercher,choisir_sujets,conversations_finies,debloquer,decider,ecrire,lever_suspension,lire_conversation,lire_pensee,masquer,mes_blocages,mes_chiffres,mes_conversations,modifier,moi,moi_aussi,mur,publier,quitter,repondre,salons,signaler,suivante,supprimer,suspendus,traiter,voter'
+const OUVERTES = 'a_traiter,accepter_conditions,arreter_recherche,aujourdhui,autoriser_traduction,avertissement_lu,bloquer,chercher,choisir_sujets,compteurs,conversations_finies,debloquer,decider,ecrire,lever_suspension,lire_conversation,lire_pensee,masquer,mes_blocages,mes_chiffres,mes_conversations,modifier,moi,moi_aussi,mur,publier,quitter,repondre,salons,signaler,suivante,supprimer,suspendus,traiter,voter'
 r = (await sql("select distinct proname from pg_proc where pronamespace = 'public'::regnamespace and has_function_privilege('appli', oid, 'execute') order by 1")).map(x => x.proname).join(); ok('seules les fonctions prévues sont ouvertes', r === OUVERTES, r)
 for (const g of ['limiter', 'creer_compte', 'menage', 'constructor', 'pg_sleep', 'a_prevenir', 'nom', 'nommer', 'resultat', 'visible', 'cache', 'sujets_connus', 'ia_contexte', 'ia_repondre', 'masquer_noms', 'genre_nom', 'reponse_directe', 'masquer_contacts', 'masquer_anglais', 'a_traduire', 'garder_traduction', 'mur; drop table x']) { r = await rpc(g, {}, B); ok(`fonction ${g} inaccessible`, r.s === 404, r) }
 // Notifications
@@ -197,7 +197,7 @@ const D = nouv.D.j, E = nouv.E.j, M = nouv.M.j
 await sql("update profils set role = 'moderateur' where id = $1", nouv.M.id)
 const reunir = async (x, y) => { await vide(); await rpc('chercher', {}, x); return (await rpc('chercher', {}, y)).d }
 const dernier = async (j, id) => (await lire(j, id))?.messages.at(-1)?.texte
-for (const [g, c] of [['a_traiter', {}], ['traiter', { p_cible: ida, p_surnom: 'x', p_decision: 'suspendre' }], ['suspendus', {}], ['lever_suspension', { p_surnom: 'x' }]]) { r = await rpc(g, c, D); ok(`${g} réservé à la modération`, /Réservé/.test(r.d.message), r) }
+for (const [g, c] of [['a_traiter', {}], ['traiter', { p_cible: ida, p_surnom: 'x', p_decision: 'suspendre' }], ['suspendus', {}], ['compteurs', {}], ['lever_suspension', { p_surnom: 'x' }]]) { r = await rpc(g, c, D); ok(`${g} réservé à la modération`, /Réservé/.test(r.d.message), r) }
 
 let q = await reunir(D, E)
 r = await rpc('ecrire', { p_id: q, p_texte: 'appelle 655 50 12 34' }, D); ok('1er essai masqué', r.d === 'masque' && await dernier(E, q) === 'appelle *****', r)
@@ -240,6 +240,11 @@ r = await rpc('traiter', { p_cible: pd, p_surnom: 'D' + n, p_decision: 'suspendr
 q = await reunir(A2, E); await rpc('signaler', { p_id: pe, p_motif: 'insultes' }, C); await rpc('traiter', { p_cible: pe, p_surnom: 'E' + n, p_decision: 'suspendre' }, M)
 ok('suspendre : conversations fermées', typeof q === 'string' && await lire(A2, q) === null)
 for (const [g, c] of [['mur', {}], ['chercher', {}], ['publier', { p_sujet: 'sport', p_texte: 'x' }], ['mes_conversations', {}]]) { r = await rpc(g, c, E); ok(`suspendu : ${g} refusé`, /suspendu/.test(r.d.message), r) }
+{ const lire = async () => (await rpc('compteurs', {}, M)).d; await rpc('moi', {}, C); const x = await lire(), idc = await idDe('C')
+  ok('compteurs : des nombres, sans aucun surnom', Object.keys(x).sort().join() === 'comptes,jour,ligne' && Object.values(x).every(Number.isInteger) && x.comptes >= x.jour && x.jour >= x.ligne && x.ligne >= 2, x)
+  await sql("update presences set vu_le = now() - interval '3 minutes' where membre = $1", idc); let y = await lire(); ok('parti depuis 3 minutes : plus en ligne, encore dans la journée', y.ligne === x.ligne - 1 && y.jour === x.jour, [x, y])
+  await rpc('moi', {}, C); y = await lire(); ok('revenu : de nouveau en ligne', y.ligne === x.ligne, [x, y])
+  await sql("update presences set vu_le = now() - interval '25 hours' where membre = $1", idc); await sql('select menage()'); ok('dernier passage effacé après 24 heures', !(await sql('select 1 from presences where membre = $1', idc)).length) }
 r = (await rpc('suspendus', {}, M)).d; ok('M voit les comptes suspendus', r.some(x => x.surnom === 'E' + n), r)
 await rpc('lever_suspension', { p_surnom: 'E' + n }, M); r = await rpc('mur', {}, E); ok('suspension levée', r.s === 200, r)
 const pm = (await rpc('publier', { p_sujet: 'sport', p_texte: 'Texte de M' }, M)).d; await rpc('signaler', { p_id: pm, p_motif: 'insultes' }, C)

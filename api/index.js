@@ -10,7 +10,7 @@ base.on('error', e => console.error('base', e.code)) // connexion inactive ferm√
 const LIGNES = ['mur', 'mes_conversations', 'conversations_finies', 'mes_blocages', 'a_traiter', 'suspendus']
 const VALEUR = ['moi', 'mes_chiffres', 'choisir_sujets', 'publier', 'repondre', 'modifier', 'supprimer', 'masquer', 'signaler', 'lire_pensee', 'chercher', 'arreter_recherche',
   'ecrire', 'decider', 'quitter', 'lire_conversation', 'bloquer', 'debloquer', 'traiter', 'lever_suspension', 'avertissement_lu', 'accepter_conditions',
-  'voter', 'moi_aussi', 'suivante', 'aujourdhui', 'salons', 'autoriser_traduction']
+  'voter', 'moi_aussi', 'suivante', 'aujourdhui', 'salons', 'autoriser_traduction', 'compteurs']
 const COOKIE = '__Host-session', JOUR = 86400
 
 class Refus extends Error { constructor(m, statut = 400) { super(m); this.statut = statut } }
@@ -50,9 +50,10 @@ const cookie = (v, age) => `${COOKIE}=${v}; Path=/; HttpOnly; Secure; SameSite=S
 const jetonDe = req => (req.headers.get('cookie') ?? '').split(/;\s*/).find(c => c.startsWith(COOKIE + '='))?.slice(COOKIE.length + 1)
 async function exiger(req) { // la personne connect√©e, ou un refus
   const refus = new Refus('Reconnecte-toi.', 401), j = jetonDe(req); if (!j) throw refus
-  const { rows } = await base.query('select membre, expire < now() + interval \'30 days\' as vieux from public.sessions where empreinte = $1 and expire > now()', [sha(j)])
+  const { rows } = await base.query('select s.membre, s.expire < now() + interval \'30 days\' as vieux, v.vu_le > now() - interval \'1 minute\' as vu from public.sessions s left join public.presences v using (membre) where s.empreinte = $1 and s.expire > now()', [sha(j)])
   if (!rows[0]) throw refus
   if (rows[0].vieux) await base.query('update public.sessions set expire = now() + interval \'60 days\' where empreinte = $1', [sha(j)])
+  if (!rows[0].vu) await base.query('insert into public.presences values ($1) on conflict (membre) do update set vu_le = now()', [rows[0].membre]) // une fois par minute au plus
   return rows[0].membre
 }
 
