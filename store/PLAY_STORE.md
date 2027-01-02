@@ -6,14 +6,14 @@ Le nom est choisi : Anonymous. Les pages légales restent à compléter.
 
 **Nom (30 caractères au plus)** : Anonymous
 
-**Description courte (80 au plus)** : Des pensées et des conversations, sans photo, sans abonnés, sans chiffres.
+**Description courte (80 au plus)** : Des pensées et des conversations, sans photo, sans abonnés, sans likes.
 
 **Description complète**
 
 Ici, on découvre les gens par ce qu'ils pensent.
 
 LE MUR
-Partage une pensée sur la musique, l'humour, le travail, les relations et d'autres sujets. Réponds à celles des autres, vote, lance un sondage. Chaque jour, une question pour tous. Le soir, les confessions de 21 h disparaissent après 24 heures. Aucun compteur : ni abonnés, ni vues, ni nombre de réactions.
+Partage une pensée sur la musique, l'humour, le travail, les relations et d'autres sujets. Réponds à celles des autres, vote, lance un sondage. Chaque jour, une question pour tous. Le soir, les confessions de 21 h disparaissent après 24 heures. Aucun compteur public : ni abonnés, ni vues, ni likes. Tes chiffres restent privés.
 
 LES SALONS
 Rejoins un salon par thème : amour, travail et argent, famille, études, foi, sport.

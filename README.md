@@ -1,6 +1,6 @@
 # Anonymous
 
-Réseau social anonyme entre utilisateurs, sans aucun chiffre visible. Application web installable, en français, pour adultes.
+Réseau social anonyme entre utilisateurs, sans compteur public (chacun voit seulement ses propres chiffres, dans son profil). Application web installable, en français, pour adultes.
 
 - `public/` : l'application, sans framework.
 - `api/index.js` : le serveur (fonction Vercel). Comptes, sessions, et appel des seules fonctions SQL prévues.

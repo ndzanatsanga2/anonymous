@@ -8,7 +8,7 @@ const base = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 3, i
 base.on('error', e => console.error('base', e.code)) // connexion inactive fermée par Neon
 // Fonctions SQL que l'application peut appeler. Chacune vérifie elle-même le compte et les droits.
 const LIGNES = ['mur', 'mes_conversations', 'conversations_finies', 'mes_blocages', 'a_traiter', 'suspendus']
-const VALEUR = ['moi', 'choisir_sujets', 'publier', 'repondre', 'modifier', 'supprimer', 'masquer', 'signaler', 'lire_pensee', 'chercher', 'arreter_recherche',
+const VALEUR = ['moi', 'mes_chiffres', 'choisir_sujets', 'publier', 'repondre', 'modifier', 'supprimer', 'masquer', 'signaler', 'lire_pensee', 'chercher', 'arreter_recherche',
   'ecrire', 'decider', 'quitter', 'lire_conversation', 'bloquer', 'debloquer', 'traiter', 'lever_suspension', 'avertissement_lu', 'accepter_conditions',
   'voter', 'moi_aussi', 'suivante', 'aujourdhui', 'salons']
 const COOKIE = '__Host-session', JOUR = 86400
