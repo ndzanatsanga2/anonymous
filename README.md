@@ -20,6 +20,10 @@ Chaque membre garde le même surnom partout. Seul l'auteur d'une confession de 2
 
 Le serveur crée ses clés d'envoi à la première utilisation et les garde dans la table `reglages`. Une notification de commentaire montre le surnom et le début du texte, et ouvre le commentaire. Pour les messages privés et les confessions, elle ne contient ni surnom ni texte.
 
+## Traduction
+
+Le bouton « Traduire » (`COMPTE.traduire` dans `api/index.js`, tables et droits dans `db/18_anglais.sql`) envoie un texte du mur ou un commentaire à Groq, sans surnom, avec la même clé que Bulle. Rien ne part si l'auteur n'a pas donné son accord ou a bloqué Bulle. Le résultat est gardé dans `traductions` et disparaît avec le texte. Les messages privés ne passent jamais par là.
+
 ## Bulle, l'IA
 
 Quand une personne publie, Bulle lui répond (sauf si elle l'a désactivée dans son profil) en quelques mots, toujours avec la mention « IA ». Elle passe par Groq et reçoit le sujet et les textes, jamais le surnom. Elle se tait dès qu'un autre membre a répondu, et après quatre réponses.

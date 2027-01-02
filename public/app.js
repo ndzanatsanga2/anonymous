@@ -227,12 +227,23 @@ const signe = k => choix.includes(k) ? 'M6 12.500l4 4 8-9' : 'M12 6v12M6 12h12'
 const puces = l => `<div class="chips choix">${l.map(k => `<button type="button" class="chip" data-a="sujet:${k}" aria-pressed="${choix.includes(k)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${signe(k)}"/></svg>${SUJETS[k]}</button>`).join('')}</div>`
 const aEnregistrer = () => choix.length && [...choix].sort().join() !== [...(moi?.sujets || [])].sort().join()
 
+// Traduction à la demande. trad : ce qui est déjà traduit, par texte. La langue d'un texte se devine à ses petits mots.
+let trad = {}
+const MOTS = { fr: new Set('le la les un une des du est et je tu il elle nous vous pas que qui dans pour sur avec mon ma mes ton ta tes ce cette mais suis ai très trop quand quoi au aux en moi toi oui non ça ne se sa ses leur comme fait faut être avoir bien jamais toujours merci salut bonjour c j d l n qu sont était peut tout rien ici'.split(' ')), en: new Set('the is are was were i you he she it we they my your his her and not that this what with for have has had do dont does did will would can of to in at from be been so if when why how who just like love want never always yes about because there their all get out up too very good hello thanks people am im its m t s ve re'.split(' ')) }
+function autreLangue(t) {
+  const l = t.toLowerCase().match(/[a-zà-ÿœ]+/g) || [], n = k => l.filter(x => MOTS[k].has(x)).length, f = n('fr') + (/[éèêàùçœ]/i.test(t) ? 1 : 0), e = n('en')
+  return f === e ? l.length > 4 : (f > e ? 'fr' : 'en') !== langue
+}
+const faite = t => { const x = trad[t.id]; return x && x.source === t.texte ? x : null }
+const lu = t => { const x = faite(t); return x && x.vue ? { ...t, texte: x.texte, options: x.options || t.options } : t }
+const traduction = t => { const x = faite(t); return !x && !(moi.traduction && autreLangue(t.texte)) ? '' : `<button class="txt rep" data-a="traduire:${t.id}">${x && x.vue ? 'Voir l\'original' : 'Traduire'}</button>${x && x.vue ? '<small class="parIa">Traduit par l\'IA</small>' : ''}` }
+
 const points = (id, moi_, qui) => `<button class="ic" data-a="options:${id}:${moi_ ? 1 : ''}" aria-label="Options pour le texte de ${esc(qui)}">${POINTS}</button>`
 const typo = t => esc(t).replace(/ ([?!:;»])/g, '\u00a0$1') // pas de « ? » seul à la ligne
 const qui = t => `${esc(t.surnom)}${t.a_moi ? ' <small>(toi)</small>' : ''}`
 // Les choix à voter. Les pourcentages n'arrivent du serveur qu'après le vote, ou pour l'auteur.
 const choixVote = t => !t.options ? '' : `<div class="votes" role="group" aria-label="Voter">${t.options.map((o, i) => `<button data-a="voter:${t.id}:${i}" aria-pressed="${t.vote === i}" ${t.a_moi && t.genre !== 'sondage' ? 'disabled' : ''}>${t.resultat ? `<svg viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect width="${t.resultat[i]}" height="10"/></svg>` : ''}<span${t.genre === 'sondage' ? ' translate="no"' : ''}>${esc(o)}</span>${t.resultat ? `<b>${t.resultat[i]} %</b>` : ''}</button>`).join('')}</div>${t.a_moi && !t.resultat ? '<small class="clair">Tu verras ici ce que les autres en pensent.</small>' : ''}`
-const carte = (t, seule) => `<article class="th ${sombre(t.surnom)}"><div class="who">${motif(t.surnom, 46)}<span>${qui(t)}${seule && t.a_moi ? ' <i class="au">Auteur</i>' : ''}<br><i>${t.genre === 'confession' ? 'Confession de 21 h' : SUJETS[t.sujet] || 'Nouveau sujet'}, ${quand(t.cree_le)}</i></span>${points(t.id, t.a_moi, t.surnom)}</div><p class="big" translate="no">${typo(t.texte)}</p>${seule || t.genre === 'sondage' ? choixVote(t) : ''}${seule ? actes(t) : `<button class="verre" data-a="go:pensee-${t.id}">Lire et répondre</button>`}</article>`
+const carte = (t, seule) => `<article class="th ${sombre(t.surnom)}"><div class="who">${motif(t.surnom, 46)}<span>${qui(t)}${seule && t.a_moi ? ' <i class="au">Auteur</i>' : ''}<br><i>${t.genre === 'confession' ? 'Confession de 21 h' : SUJETS[t.sujet] || 'Nouveau sujet'}, ${quand(t.cree_le)}</i></span>${points(t.id, t.a_moi, t.surnom)}</div><p class="big" translate="no">${typo(lu(t).texte)}</p>${traduction(t) && `<div class="tr">${traduction(t)}</div>`}${seule || t.genre === 'sondage' ? choixVote(lu(t)) : ''}${seule ? actes(t) : `<button class="verre" data-a="go:pensee-${t.id}">Lire et répondre</button>`}</article>`
 // Sans vote possible, le serveur a repéré une détresse : ni vote, ni « moi aussi », ni partage.
 const actes = t => t.genre !== 'question' && !t.options ? '' : `${t.echos ? `<small class="clair">${t.echos > 1 ? 'Plusieurs personnes se reconnaissent' : 'Quelqu\'un se reconnaît'} dans ta pensée.</small>` : ''}<div class="chips">${!t.a_moi && ['pensee', 'confession'].includes(t.genre) ? `<button class="verre" data-a="moiAussi" aria-pressed="${t.echo}">Moi aussi</button>` : ''}${t.genre === 'confession' ? '' : '<button class="verre" data-a="partager">Partager</button>'}</div>`
 const carteJour = (q, seule) => `<article class="th jour"><div class="who"><span>Question du jour</span></div><p class="big">${typo(q.texte)}</p>${choixVote(q)}${seule ? actes(q) : `<button class="verre" data-a="go:pensee-${q.id}">${!q.verrou ? 'Lire les réponses' : q.options ? 'Répondre' : 'Répondre pour lire les autres'}</button>`}</article>`
@@ -245,7 +256,7 @@ const racine = r => { for (let p; (p = visee(r)); r = p); return r }
 const ecrits = n => `${n} réponse${n > 1 ? 's' : ''}`
 // « n » : nombre de réponses rangées sous ce commentaire. Elles ne s'affichent que si on le déplie.
 const reponse = (r, sous, n) => { const v = visee(r), o = ouverts.includes(r.id)
-  return `<div class="re${sous ? ' sous' : ''}" id="r-${r.id}">${visage(r, sous ? 30 : 36)}<div><b>${qui(r)}</b>${r.ia ? ' <i class="ia">IA</i>' : r.auteur ? ' <i class="au">Auteur</i>' : ''}${v && (fil.genre === 'salon' || visee(v)) ? `<small class="cite">à ${esc(v.surnom)}${fil.genre === 'salon' ? ` : ${esc(v.texte.slice(0, 70))}${v.texte.length > 70 ? '…' : ''}` : ''}</small>` : ''}<p><span translate="no">${esc(r.texte)}</span>${r.modifie ? ' <small>(modifié)</small>' : ''}</p><button class="txt rep" data-a="viser:${r.id}" aria-label="Répondre à ${esc(r.surnom)}">Répondre</button>${n ? `<button class="txt rep" data-a="deplier:${r.id}" aria-expanded="${o}">${o ? 'Masquer' : 'Voir'} ${ecrits(n)}</button>` : ''}</div>${points(r.id, r.a_moi, r.surnom)}</div>` }
+  return `<div class="re${sous ? ' sous' : ''}" id="r-${r.id}">${visage(r, sous ? 30 : 36)}<div><b>${qui(r)}</b>${r.ia ? ' <i class="ia">IA</i>' : r.auteur ? ' <i class="au">Auteur</i>' : ''}${v && (fil.genre === 'salon' || visee(v)) ? `<small class="cite">à ${esc(v.surnom)}${fil.genre === 'salon' ? ` : ${esc(v.texte.slice(0, 70))}${v.texte.length > 70 ? '…' : ''}` : ''}</small>` : ''}<p><span translate="no">${esc(lu(r).texte)}</span>${r.modifie ? ' <small>(modifié)</small>' : ''}</p><button class="txt rep" data-a="viser:${r.id}" aria-label="Répondre à ${esc(r.surnom)}">Répondre</button>${traduction(r)}${n ? `<button class="txt rep" data-a="deplier:${r.id}" aria-expanded="${o}">${o ? 'Masquer' : 'Voir'} ${ecrits(n)}</button>` : ''}</div>${points(r.id, r.a_moi, r.surnom)}</div>` }
 const commentaires = () => fil.genre === 'salon' ? fil.reponses.map(r => reponse(r)).join('') : fil.reponses.filter(r => !visee(r)).map(r => { const l = fil.reponses.filter(x => x !== r && racine(x) === r); return reponse(r, 0, l.length) + (ouverts.includes(r.id) ? l.map(x => reponse(x, 1)).join('') : '') }).join('')
 const ouvrirSous = id => { const r = fil.reponses.find(x => x.id === id), k = r && racine(r).id; if (k && !ouverts.includes(k)) ouverts.push(k) }
 // Amène un commentaire au milieu de l'écran, même s'il est replié sous un autre.
@@ -323,7 +334,7 @@ ${c.top.length ? `<h3>Ce qui a fait le plus réagir</h3><div>${c.top.map(t => `<
   profil: () => { const n = moi.sujets.length
     return `<header class="top"><h1>Profil</h1></header><div class="scr pad profil"><div class="carte ${sombre(moi.surnom)}">${motif(moi.surnom, 104)}<h2>${esc(moi.surnom).replace('_', '_<wbr>')}</h2><p>C'est ton identité ici. Seules tes confessions de 21 h ont un autre surnom.</p></div>${err}
 ${groupe('Mon activité', ligne('go:insights', 'M5 20v-7M12 20V5M19 20v-10', 'Mes insights', 'Tes réactions en chiffres'), ligne('go:messujets', 'M9 4L7 20M17 4l-2 16M4 9h16M4 15h16', 'Mes sujets', `${n} sujet${n > 1 ? 's' : ''} suivi${n > 1 ? 's' : ''}`))}
-${groupe('Réglages', ligne('avis', 'M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4', 'Notifications', 'Quand on te répond', !!avis), moi.ia && ligne('bulle', 'M4 5h16v11H10l-5 4v-4H4zM9 10.500h.01M15 10.500h.01', 'Réponses de Bulle', 'L\'IA répond à tes pensées', avecBulle()), ligne('langue', 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18', 'Langue', langue === 'en' ? 'English' : 'Français'), !installee() && ligne('installer', 'M12 4v11M8 11l4 4 4-4M5 20h14', 'Installer l\'application'))}
+${groupe('Réglages', ligne('avis', 'M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4', 'Notifications', 'Quand on te répond', !!avis), moi.ia && ligne('bulle', 'M4 5h16v11H10l-5 4v-4H4zM9 10.500h.01M15 10.500h.01', 'Réponses de Bulle', 'L\'IA répond à tes pensées', avecBulle()), ligne('langue', 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18', 'Langue', langue === 'en' ? 'English' : 'Français'), moi.traduction && ligne('traduction', 'M3 6h11M8 4v2M11.500 6c-1 4-4 7-8 8.500M5.500 9c1 2.500 3.500 4.500 6 5.500M12 20l4.500-10L21 20M13.700 16.500h5.600', 'Traduction de mes textes', 'Les autres les lisent dans leur langue', !!moi.traduire), !installee() && ligne('installer', 'M12 4v11M8 11l4 4 4-4M5 20h14', 'Installer l\'application'))}
 ${groupe('Sécurité', ligne('verif:nouveau_code', 'M12 8a4 4 0 1 0-8 0 4 4 0 0 0 8 0zM11 11l9 9M17 17l2-2', 'Nouveau code de secours'), ligne('go:bloques', 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM5.700 5.700l12.600 12.600', 'Personnes bloquées'), moi.role === 'moderateur' && ligne('go:moderation', 'M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z', 'Modération'))}
 ${groupe('À propos', ...[['conditions', 'M6 3h9l4 4v14H6zM9 12h7M9 16h7', 'Conditions d\'utilisation'], ['confidentialite', 'M6 11h12v10H6zM8 11V8a4 4 0 0 1 8 0v3', 'Confidentialité'], ['protection-mineurs', 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM5 21c0-4 3-7 7-7s7 3 7 7', 'Protection des mineurs']].map(([p, d, t]) => `<a class="ran" href="${p}.html" target="_blank">${dessin(d)}<span>${t}</span>${SUITE}</a>`))}
 ${groupe('Compte', ligne('sortir', 'M10 4H5v16h5M14 8l4 4-4 4M18 12H9', 'Se déconnecter', '', null), ligne('verif:suppression', 'M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13', 'Supprimer mon compte', '', null, ' bad'))}
@@ -364,7 +375,7 @@ async function ouvrir() {
   } else if (p === 'mur') {
     if (Date.now() - murLe > 3e5) liste = null
     if (!liste) { murY = 0; dessiner(); await chargerMur() }
-    if (page() === 'mur') { dessiner(); $('.scr').scrollTop = murY }
+    if (page() === 'mur') { dessiner(); $('.scr').scrollTop = murY; annoncer() }
   } else if (p === 'salon') {
     dessiner(); if (!cherche) { salons = await rpc('salons'); if (page() === p && !cherche) redessiner() }
   } else if (p === 'inscription') {
@@ -377,6 +388,11 @@ async function ouvrir() {
     if (penseeId() === id) { const neuf = fil?.genre !== 'salon'; fil = d || false; if (!$('#d-reponse')?.value) dessiner(); else majFil(); if (neuf && fil?.genre === 'salon' && $('.scr')) $('.scr').scrollTop = 1e9
       if (saut) { const s = saut; saut = ''; if (!montrer(s) && fil) toast('Ce commentaire n\'est plus visible.') } }
   } else dessiner()
+}
+// Membres inscrits avant la traduction : rien n'est traduit tant qu'ils n'ont pas répondu ici.
+function annoncer() {
+  if (!moi.traduction || moi.traduire !== null || $('#dlg').open) return
+  feuille(`<div class="in"><h2>Nouveau : la traduction</h2><p>Un bouton « Traduire » permet de lire les textes écrits dans une autre langue. Le texte est alors envoyé à une IA, Groq, sans le surnom. Les messages privés ne sont jamais traduits.</p><p>Les autres peuvent-ils traduire tes textes ? Tu pourras changer d'avis dans ton profil.</p>${err}<button class="go" data-a="traduction:oui">Oui, d'accord</button><button class="alt" data-a="traduction:non">Non, pas mes textes</button></div>`)
 }
 const route = () => { saut = location.hash.split('/')[1] || ''; lancer(ouvrir, $('#view')) }
 function aller(p) { if (location.hash.slice(1) === p) route(); else location.hash = p }
@@ -441,6 +457,14 @@ const A = {
   sujetEcrit(k) { sujetEcrit = k; redessiner() },
   mode(k) { mode = k; redessiner() },
   viser(id) { cible = id; if (id && fil.genre !== 'salon') { ouvrirSous(id); majFil() } $('#ici').innerHTML = ici(); if (id) $('#d-reponse').focus() }, // le clavier s'ouvre seulement si l'appel suit le toucher
+  async traduire(id) {
+    const t = [...(liste || []), fil, ...(fil ? fil.reponses : [])].find(t => t && t.id === id), x = faite(t), b = $(`[data-a="traduire:${id}"]`)
+    try { if (x) x.vue = !x.vue; else { b.textContent = 'Traduction…'; trad[id] = { source: t.texte, ...await rpc('traduire', { id, vers: langue }), vue: true } } } finally { if (page() === 'pensee') majFil(); else if (page() === 'mur') redessiner() }
+  },
+  async traduction(v) { // depuis l'annonce (oui, non) ou l'interrupteur du profil
+    const oui = v ? v === 'oui' : !moi.traduire; await rpc('autoriser_traduction', { p_oui: oui }); moi.traduire = oui; if (v) A.fermer(); else redessiner()
+    toast(oui ? 'Tes textes peuvent être traduits.' : 'Tes textes ne seront pas traduits.')
+  },
   deplier(id) { if (ouverts.includes(id)) ouverts = ouverts.filter(x => x !== id); else ouverts.push(id); majFil() },
   modifier(id) { const r = fil.reponses.find(x => x.id === id); feuille(`<form data-f="modifier" data-id="${id}"><h2>Modifier ton commentaire</h2><textarea id="m-texte" rows="4" maxlength="280" aria-label="Ton commentaire" required>${esc(r.texte)}</textarea><small>Les autres verront « modifié » à côté.</small>${err}<button class="go">Enregistrer</button><button type="button" class="txt" data-a="fermer">Annuler</button></form>`); $('#m-texte').focus() },
   confier() { mode = 'confession'; aller('ecrire') },
@@ -476,7 +500,7 @@ const A = {
     const s = a === 'suppression'
     feuille(`<form data-f="${a}"><h2>${s ? 'Supprimer ton compte ?' : 'Nouveau code de secours'}</h2><p>${s ? 'Ton surnom et tout ce que tu as écrit seront effacés, sauf les copies jointes à un signalement. Tes conversations s\'arrêtent et disparaissent sous 48 heures. C\'est définitif.' : 'L\'ancien code ne fonctionnera plus.'}</p>${mdp('Ton mot de passe', 'current-password')}${err}<button class="go">${s ? 'Supprimer définitivement' : 'Créer le code'}</button><button type="button" class="txt" data-a="fermer">Annuler</button></form>`)
   },
-  langue() { feuille(`<div class="in"><h2>Choisis ta langue</h2><p>Les menus changent de langue. Ce que les membres écrivent reste tel quel.</p>${err}${[['fr', 'Français'], ['en', 'English']].map(([k, n]) => `<button class="${k === langue ? 'go' : 'alt'}" data-a="parler:${k}" aria-pressed="${k === langue}" lang="${k}">${n}</button>`).join('')}<button class="txt" data-a="fermer">Annuler</button></div>`) },
+  langue() { feuille(`<div class="in"><h2>Choisis ta langue</h2><p>Les menus changent de langue. Sous les textes des membres, touche « Traduire ».</p>${err}${[['fr', 'Français'], ['en', 'English']].map(([k, n]) => `<button class="${k === langue ? 'go' : 'alt'}" data-a="parler:${k}" aria-pressed="${k === langue}" lang="${k}">${n}</button>`).join('')}<button class="txt" data-a="fermer">Annuler</button></div>`) },
   async parler(k) { // rangée aussi pour sw.js, qui écrit les notifications
     if (k === langue) return A.fermer()
     localStorage.langue = k; try { await (await caches.open('aller')).put('langue', new Response(k)) } catch {}

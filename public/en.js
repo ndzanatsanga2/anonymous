@@ -292,9 +292,25 @@ Notifications|Notifications
 Quand on te répond|When someone replies
 Réponses de Bulle|Replies from Bulle
 L'IA répond à tes pensées|The AI replies to your thoughts
+Traduire|Translate
+Traduction…|Translating…
+Voir l'original|See original
+Traduit par l'IA|Translated by AI
+Traduction de mes textes|Translation of my texts
+Les autres les lisent dans leur langue|Others read them in their language
+Tes textes peuvent être traduits.|Your texts can be translated.
+Tes textes ne seront pas traduits.|Your texts won't be translated.
+Nouveau : la traduction|New: translation
+Un bouton « Traduire » permet de lire les textes écrits dans une autre langue. Le texte est alors envoyé à une IA, Groq, sans le surnom. Les messages privés ne sont jamais traduits.|A “Translate” button lets you read texts written in another language. The text is then sent to an AI, Groq, without the nickname. Private messages are never translated.
+Les autres peuvent-ils traduire tes textes ? Tu pourras changer d'avis dans ton profil.|Can others translate your texts? You can change your mind in your profile.
+Oui, d'accord|Yes, that's fine
+Non, pas mes textes|No, not my texts
+Cette personne n'a pas autorisé la traduction de ses textes.|This person hasn't allowed their texts to be translated.
+La traduction n'est pas disponible pour le moment.|Translation isn't available right now.
+Tu as demandé beaucoup de traductions. Réessaie plus tard.|You've asked for a lot of translations. Try again later.
 Langue|Language
 Choisis ta langue|Choose your language
-Les menus changent de langue. Ce que les membres écrivent reste tel quel.|The menus change language. What members write stays as it is.
+Les menus changent de langue. Sous les textes des membres, touche « Traduire ».|The menus change language. Under members' texts, tap “Translate”.
 Sécurité|Security
 Nouveau code de secours|New recovery code
 À propos|About
